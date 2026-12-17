@@ -297,11 +297,11 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "211713d2e9fb4793ce4360a712c0764264aff6be48932ccf02ca2a331c0436a9"
 dependencies = [
  "btuuid",
- "embassy-sync 0.8.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "embassy-sync 0.7.2",
  "embedded-io 0.7.1",
  "embedded-io-async 0.7.0",
  "futures-intrusive",
- "heapless 0.9.3",
+ "heapless 0.8.0",
 ]
 
 [[package]]
@@ -311,11 +311,11 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8f3c66fd0a41a3b3a5906847b1bf5516048ce083e24fa9341a0fa31d3b4cd73d"
 dependencies = [
  "btuuid",
- "embassy-sync 0.8.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "embassy-sync 0.7.2",
  "embedded-io 0.7.1",
  "embedded-io-async 0.7.0",
  "futures-intrusive",
- "heapless 0.9.3",
+ "heapless 0.8.0",
 ]
 
 [[package]]
@@ -326,11 +326,11 @@ checksum = "f63b3d6f0ef006d9b87a075705d6c142b03681ad34090659647f0e227c1c667f"
 dependencies = [
  "bt-hci-transport",
  "btuuid",
- "embassy-sync 0.8.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "embassy-sync 0.7.2",
  "embedded-io 0.7.1",
  "embedded-io-async 0.7.0",
  "futures-intrusive",
- "heapless 0.9.3",
+ "heapless 0.8.0",
  "log",
 ]
 
@@ -3395,9 +3395,9 @@ dependencies = [
 
 [[package]]
 name = "rs-matter"
-version = "0.5.0"
+version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "128812eeafd0432f14811ff0fa950497596255411ff26df68f32a65e89024b6e"
+checksum = "ac39004dd7fbdbda59f4d12af7222b84c88bb6f67042c00f982c19d29ef2c970"
 dependencies = [
  "bitflags 2.13.2",
  "log",
@@ -3424,9 +3424,9 @@ dependencies = [
 
 [[package]]
 name = "rs-matter-bdx"
-version = "0.5.0"
+version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c097f71d274fbc8fa6dc12fd29befe98eab718e543d191fabdce7627b8eaf49c"
+checksum = "e189882044053ba92de94a369f4d88ab860cb34fe15e70da4f8aeadb2bb593f9"
 dependencies = [
  "log",
  "num",
@@ -3438,9 +3438,9 @@ dependencies = [
 
 [[package]]
 name = "rs-matter-cert"
-version = "0.5.0"
+version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3d9aef17fcc2846f34f458c4dce617e5da52876d241a1d7c3b94c98b4a3ed2d3"
+checksum = "b4733a6f19b9dbed95e26a571b8e9455c0fe20af3d7fbd683f88c327710e7903"
 dependencies = [
  "der",
  "log",
@@ -3455,9 +3455,9 @@ dependencies = [
 
 [[package]]
 name = "rs-matter-codegen"
-version = "0.5.0"
+version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4f9528019adc856a564480ec6989f86fa26423fca82c109724ef5a4857c2fe41"
+checksum = "2cafa4d7076c670deb717636593bdfafb0b5e36783c0c35f877be6f9b0545a96"
 dependencies = [
  "convert_case 0.6.0",
  "miette",
@@ -3475,9 +3475,9 @@ dependencies = [
 
 [[package]]
 name = "rs-matter-crypto"
-version = "0.5.0"
+version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cc3fb8bf383edccd054afbf9df827df9a9bc647487118a4076068d5e950afb4a"
+checksum = "7776cdb11cbefdfcb7ab670994b4a88451b8ba1f6a4f6ff86bb8d45d7d7be18e"
 dependencies = [
  "aes",
  "ccm 0.6.1",
@@ -3504,9 +3504,9 @@ dependencies = [
 
 [[package]]
 name = "rs-matter-dm"
-version = "0.5.0"
+version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8fb47e82ebd01192a06c401094541584ad318a061ca9b3cb1f86131b0c20544b"
+checksum = "692881ab46f5e2c329ebf4cc3b825aab6dbc5f1b08932ae6c30a0943e1a85736"
 dependencies = [
  "async-channel",
  "bitflags 2.13.2",
@@ -3533,9 +3533,9 @@ dependencies = [
 
 [[package]]
 name = "rs-matter-dm-clusters"
-version = "0.5.0"
+version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ba6dada1cdd5a7f7c97f667515d1d16cceb602f3abb996fb7f8337891521d868"
+checksum = "ed6dcd660640376cb786a284b7e88c27a7a714762b0a74090d46c849e8e90334"
 dependencies = [
  "bitflags 2.13.2",
  "rs-matter-codegen",
@@ -3548,9 +3548,9 @@ dependencies = [
 
 [[package]]
 name = "rs-matter-dm-core"
-version = "0.5.0"
+version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "74278c465a0e88a2649a366bcfcb8e597c7bbee915d0574d971fcd31e4f21afd"
+checksum = "39316ae83e88dd85e796faa793015ff3e6b7dd36f8f6b75d2b5a11642c419436"
 dependencies = [
  "cfg-if",
  "either",
@@ -3566,7 +3566,7 @@ dependencies = [
 [[package]]
 name = "rs-matter-embassy"
 version = "0.1.0"
-source = "git+https://github.com/sysgrok/rs-matter-embassy?rev=d9456b8f61e1c3c38c1538c776ff874590364b12#d9456b8f61e1c3c38c1538c776ff874590364b12"
+source = "git+https://github.com/sysgrok/rs-matter-embassy?rev=37466c15bf7e1c74bcf56702498ca040df6d871b#37466c15bf7e1c74bcf56702498ca040df6d871b"
 dependencies = [
  "bt-hci 0.10.1",
  "cfg-if",
@@ -3577,6 +3577,7 @@ dependencies = [
  "embedded-io 0.7.1",
  "embedded-storage-async",
  "enumset",
+ "esp-alloc",
  "esp-hal",
  "esp-radio",
  "log",
@@ -3599,9 +3600,9 @@ dependencies = [
 
 [[package]]
 name = "rs-matter-im"
-version = "0.5.0"
+version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "63184fdc22f28a5b9636490f20b429737e152bac16f5bed542b4faa525f166f8"
+checksum = "17bd2323205cc3971906d78d12bc64b41fe9c65d55e5d15327ce25f18d84628b"
 dependencies = [
  "log",
  "rs-matter-crypto",
@@ -3616,9 +3617,9 @@ dependencies = [
 
 [[package]]
 name = "rs-matter-im-core"
-version = "0.5.0"
+version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a1160e17e54c356026186408a4ca82a0b2460dc0f2039479f20313a007074253"
+checksum = "8c0a7c38820ee20c14826705d768b9134f95725b42c8fa45508b2acd284c0423"
 dependencies = [
  "log",
  "num",
@@ -3631,9 +3632,9 @@ dependencies = [
 
 [[package]]
 name = "rs-matter-macros"
-version = "0.5.0"
+version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dce20fdbc8e5f8797ffa127dc725498766b732158e3544f1aed61e0c22fdef25"
+checksum = "bb36e21b574e5c94e478ef05cdeb961341af44414b3ddbd08c183dac59c9de26"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -3643,9 +3644,9 @@ dependencies = [
 
 [[package]]
 name = "rs-matter-node"
-version = "0.5.0"
+version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "90481bc51f4e6678273f459a6e649062e0c4753bfda80c778c7c19120576a8b0"
+checksum = "5d615a946d8dc550b5e71c5bc0b17a9ad3cae28726ffb6c4ca3d6c08f536d46c"
 dependencies = [
  "log",
  "rand_core 0.10.1",
@@ -3663,9 +3664,9 @@ dependencies = [
 
 [[package]]
 name = "rs-matter-node-core"
-version = "0.5.0"
+version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "255887729b4e9a71ca71ad37e961e643e54cb2a978e3a9e08b715f1afd29c145"
+checksum = "dd966cae4207f207a2864a6419e4ea52954a9523eadf384a66110c0940b8c092"
 dependencies = [
  "bitflags 2.13.2",
  "cfg-if",
@@ -3684,9 +3685,9 @@ dependencies = [
 
 [[package]]
 name = "rs-matter-onboard"
-version = "0.5.0"
+version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "78e5a567c1251291a275013c7d101b6a85df1d237d553bfa81d0ce58a414bc48"
+checksum = "3c1cb39f84a741102b5caba4a1588698e3816e70febcfd3dca992407b9a8c06b"
 dependencies = [
  "log",
  "rs-matter-cert",
@@ -3702,9 +3703,9 @@ dependencies = [
 
 [[package]]
 name = "rs-matter-pairing"
-version = "0.5.0"
+version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4601894775712b3108e0cdca0f80bfb832ccb6921a4bc51f1b4cc0b8f53a57eb"
+checksum = "563f67fd79ab81c36ab25ebd7673e3f56c25b5934054e117507f4c17a21b1dd4"
 dependencies = [
  "log",
  "qrcodegen-no-heap",
@@ -3716,9 +3717,9 @@ dependencies = [
 
 [[package]]
 name = "rs-matter-respond"
-version = "0.5.0"
+version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c82d326c2fa95db9cf8f17ed06f539a0aed6e651ce5f6fff16af252bcf7bf3eb"
+checksum = "24e4eb07c5d5f6ceb765719327b4fe59c2d7e05bc576822bd384bac596bc571b"
 dependencies = [
  "log",
  "rs-matter-bdx",
@@ -3732,9 +3733,9 @@ dependencies = [
 
 [[package]]
 name = "rs-matter-sc"
-version = "0.5.0"
+version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e46372e1d3d6af1327e4882a7e137d6afc530070d922f501731bb92d8d1c3006"
+checksum = "bc0b396e45dc9d51690cde25343c3a73a6b8e76e62b806e3a41ad241b686ccdc"
 dependencies = [
  "log",
  "num",
@@ -3752,9 +3753,9 @@ dependencies = [
 
 [[package]]
 name = "rs-matter-stack"
-version = "0.5.0"
+version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d59328c5e07fe17ebea87d52f0a63442e3e88072a46b1957eec8d85c74a09dc2"
+checksum = "4591657936f837386eaf2e0aae4cd7404a0a5def92d1f710478cf3c9ee158d90"
 dependencies = [
  "cfg-if",
  "log",
@@ -3774,9 +3775,9 @@ dependencies = [
 
 [[package]]
 name = "rs-matter-tlv"
-version = "0.5.0"
+version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a9ba8a59d9a8dd1a22c1e9e622056ff112a5fdad9eb2e44038ea096e595194a3"
+checksum = "a03d3fad6d722d524b94af29e0963e0dfdfd8b9daa3469687b7982f6db7eba2e"
 dependencies = [
  "log",
  "num",
@@ -3789,9 +3790,9 @@ dependencies = [
 
 [[package]]
 name = "rs-matter-transport"
-version = "0.5.0"
+version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a07d31e11a5ed6f6abc626ac5e868646474e4d66fc8434df862c25d91d5a93d9"
+checksum = "4305700910d4a605b1db6bf798ba0cc3972bfe25dbe8ecb519a9b00ef35b9688"
 dependencies = [
  "async-channel",
  "bitflags 2.13.2",
@@ -3814,9 +3815,9 @@ dependencies = [
 
 [[package]]
 name = "rs-matter-utils"
-version = "0.5.0"
+version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2cc64a2afbc72eb7025c168c0a6275b0ff021dd82b02bc53ef8f6fd239af8299"
+checksum = "d81394f8a884234faa5e2002e377cf34348403584d0639d8a08faad0bc965064"
 dependencies = [
  "bitflags 2.13.2",
  "critical-section",

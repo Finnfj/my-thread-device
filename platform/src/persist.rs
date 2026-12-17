@@ -13,7 +13,7 @@
 //! - `0x0000..0x1000`: rs-matter's own (it ends at `VENDOR_KEYS_START`).
 //! - `0x1000..0x1100`: rs-matter-embassy, which stores the persisted subset of
 //!   the OpenThread settings (the active dataset, network and parent info, the
-//!   SRP key) as one blob at `0x1000` (checked in rs-matter-embassy @d9456b8).
+//!   SRP key) as one blob at `0x1000` (checked in rs-matter-embassy @37466c1).
 //! - `0x1100..0x1200`: the Platform's own, [`PLATFORM_KEYS`].
 //! - `0x1200..0x1300`: the Firmware's Application State,
 //!   [`APPLICATION_KEYS`], for example the key an rs-matter On/Off cluster
@@ -53,8 +53,9 @@ const PARTITION_LABEL: &str = "matter-kv";
 /// to be commissioned again (ADR 0009).
 ///
 /// - 1: rs-matter 0.4.1 and rs-matter-embassy @2a806b0.
-/// - 2: rs-matter 0.5 and rs-matter-embassy @d9456b8. Key `0x1000` holds the
-///   OpenThread settings blob instead of the bare SRP key.
+/// - 2: rs-matter 0.5.1 and rs-matter-embassy @37466c1. Key `0x1000` holds the
+///   OpenThread settings blob instead of the bare SRP key, and each fabric
+///   record keeps a group key set and a group key map entry.
 pub(crate) const FORMAT_VERSION: u16 = 2;
 
 /// The keys reserved for the Platform's own records. See the module docs for

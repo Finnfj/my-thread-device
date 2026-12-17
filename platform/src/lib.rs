@@ -70,6 +70,8 @@ use rs_matter_embassy::matter::{BasicCommData, root_endpoint};
 use rs_matter_embassy::rand::reseeding_csprng;
 use rs_matter_embassy::stack::MatterStack;
 use rs_matter_embassy::stack::wireless::BTP_BUMP_SIZE;
+use rs_matter_embassy::sw_diag::EmbassySwDiag;
+use rs_matter_embassy::sw_diag::esp::{EspHeap, MAIN_STACK};
 use rs_matter_embassy::wireless::esp::EspThreadRadio;
 use rs_matter_embassy::wireless::{EmbassyThread, EmbassyThreadNetwork};
 use tinyrlibc as _;
@@ -99,6 +101,10 @@ const TEST_BASIC_INFO: BasicInfoConfig = BasicInfoConfig {
     ..TEST_DEV_DET
 };
 
+/// What Endpoint 0's Software Diagnostics reports: the `esp-alloc` heap and
+/// the main stack, which the executor and the interrupts run on.
+static SW_DIAG: EmbassySwDiag<'static, EspHeap> = EmbassySwDiag::new(EspHeap, &[&MAIN_STACK]);
+
 /// Helper to place a value into a StaticCell — borrowed from the
 /// rs-matter-embassy examples.
 macro_rules! mk_static {
@@ -112,12 +118,24 @@ macro_rules! mk_static {
 
 /// The Matter endpoint 0 every Device must list first in its [`Node`].
 ///
-/// Thread Network Diagnostics advertises the MLE and MAC counters, which
-/// rs-matter-embassy reads from OpenThread.
+/// Software Diagnostics reports the heap and the main stack's watermarks.
+/// Thread Network Diagnostics advertises the MLE and MAC counters and the
+/// dataset timestamps and delay, which rs-matter-embassy reads from
+/// OpenThread. Both mirror the upstream example.
 pub const fn root_endpoint() -> Endpoint<'static> {
     // A `const`, so that the cluster list the macro builds is promoted to
     // `'static`.
-    const ENDPOINT: Endpoint<'static> = root_endpoint!(thread, thread_diag(mle_counts, mac_counts));
+    const ENDPOINT: Endpoint<'static> = root_endpoint!(
+        thread,
+        sw_diag(heap, watermarks, thread),
+        thread_diag(
+            mle_counts,
+            mac_counts,
+            active_timestamp,
+            pending_timestamp,
+            delay
+        )
+    );
     ENDPOINT
 }
 
@@ -127,6 +145,10 @@ pub const fn root_endpoint() -> Endpoint<'static> {
 /// [`Platform::start`] as [`PlatformPeripherals`]; the rest belong to the
 /// Firmware.
 pub fn init() -> Peripherals {
+    // First, so that Software Diagnostics can tell how deep the main stack
+    // goes from here on.
+    MAIN_STACK.paint();
+
     esp_println::logger::init_logger_from_env();
     info!("Starting Matter Thread device...");
 
@@ -253,7 +275,7 @@ impl Platform {
             |endpoint, _| endpoint == ROOT_ENDPOINT_ID,
             Async(Stack::root_handler(
                 stack.matter(),
-                &(),
+                &SW_DIAG,
                 crypto.weak_rand()?,
             )),
             handler,
