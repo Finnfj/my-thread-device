@@ -1,6 +1,6 @@
 [package]
 name                   = "platform"
-description            = "Shared foundation for every Firmware: Matter stack set-up and Persisted State, and later Device Identity and Power Mode."
+description            = "Shared foundation for every Firmware: Matter stack set-up, Persisted State and Device Identity."
 edition.workspace      = true
 rust-version.workspace = true
 version.workspace      = true
@@ -13,6 +13,7 @@ publish                = false
 harness = false
 
 [dependencies]
+identity               = { workspace = true }
 esp-hal                = { workspace = true }
 esp-rtos               = { workspace = true }
 esp-alloc              = { workspace = true }
@@ -30,6 +31,9 @@ openthread-driver-esp  = { workspace = true }
 tinyrlibc              = { workspace = true }
 log                    = { workspace = true }
 static_cell            = { workspace = true }
+
+[build-dependencies]
+identity = { workspace = true }
 
 [dev-dependencies]
 embedded-test    = { workspace = true }

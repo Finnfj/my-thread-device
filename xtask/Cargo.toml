@@ -2,12 +2,19 @@
 name         = "xtask"
 description  = "Developer commands for this repository, run as `cargo xtask` (see .cargo/config.toml)."
 edition      = "2024"
-rust-version = "1.88"
+rust-version = "1.92"
 version      = "0.1.0"
 license      = "MIT OR Apache-2.0"
 publish      = false
 
 # Its own workspace: xtask builds for the host, the main workspace for the
-# ESP32-C6, so `cargo build --workspace` there must not pick it up. No
-# dependencies on purpose: it only runs cargo and probe-rs.
+# ESP32-C6, so `cargo build --workspace` there must not pick it up.
 [workspace]
+
+[dependencies]
+# Matter's no_std utility dependencies need host implementations in this CLI.
+critical-section = { version = "1.2", features = ["std"] }
+embassy-time = { version = "0.5.2", features = ["mock-driver"] }
+embassy-time-queue-utils = { version = "0.3.2", features = ["generic-queue-64"] }
+identity = { path = "../identity" }
+rs-matter-pairing = { git = "https://github.com/project-chip/rs-matter", rev = "a6785099f09055d57bb6185b69c4f67f34b3daf3", default-features = false }

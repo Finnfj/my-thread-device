@@ -96,6 +96,40 @@ cargo install espflash
 
 ## Building
 
+### Build Secret
+
+Every Firmware build requires the same stable 32-byte Build Secret, written as
+64 hexadecimal characters. Store it in the gitignored `build-secret.hex` file
+at the repository root, or set `DEVICE_BUILD_SECRET` in the build environment;
+the environment variable takes precedence. The build fails if neither source
+is available or the value is malformed. Do not generate a new value for each
+build: changing it changes every Device's Pairing Code. Keep a secure backup.
+
+On Windows PowerShell, create the file once with the operating system's
+cryptographic random-number generator:
+
+```powershell
+$rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+$bytes = New-Object byte[] 32
+$rng.GetBytes($bytes)
+$secret = [BitConverter]::ToString($bytes).Replace("-", "").ToLowerInvariant()
+[IO.File]::WriteAllText("build-secret.hex", $secret, [Text.Encoding]::ASCII)
+$rng.Dispose()
+```
+
+The Build Secret is compiled into each Firmware image. Anyone with physical
+access to a Device can recover it and derive other Devices' Setup Passcodes;
+see [ADR 0007](docs/adr/0007-device-identity-derived-from-mac-and-build-secret.md).
+
+The host command uses that same Build Secret to print the commissioning data
+for a factory MAC:
+
+```powershell
+cargo xtask pairing-code 58:E6:C5:F9:7D:8C
+```
+
+### Build the Firmware
+
 ```powershell
 cargo build
 ```
@@ -170,8 +204,8 @@ On boot you will see something like:
 
 ```
 I - Starting Matter Thread device...
-I - QR Code URL: https://project-chip.github.io/connectedhomeip/qrcode.html?data=...
-I - Manual pairing code: 3497-989-5191
+I - PairingCode: [3497-989-5191]
+I - SetupQRCode: [MT:...]
 ```
 
 The log level is set by `ESP_LOG` in `.cargo/config.toml`: `debug`, except for
@@ -205,9 +239,9 @@ See the comment there before changing it, and rebuild after a change.
 
 ## On-device tests
 
-Platform behaviour that needs the real chip (flash, later eFuse identity and
-the Factory Reset gesture) is tested on a **Test Board** (ADR 0011), with
-[embedded-test](https://github.com/probe-rs/embedded-test) and
+Hardware-dependent Platform checks (flash persistence, eFuse identity reads,
+and later the Factory Reset gesture) use a dedicated **Test Board** (ADR 0011)
+with [embedded-test](https://github.com/probe-rs/embedded-test) and
 [probe-rs](https://probe.rs/) over the Board's own USB-Serial-JTAG; no
 external probe is needed. The tests are the Platform's unit tests, in
 [platform/src/](platform/src/) under `#[cfg(test)]`.
@@ -277,12 +311,13 @@ later `cargo xtask hil` can't wipe it while it is commissioned.
 │       ├── lib.rs
 │       ├── persist.rs     # Persisted State in the matter-kv flash partition
 │       └── test_support.rs # Set-up shared by the on-device tests
+├── identity/              # no_std Device Identity derivation shared by host and Firmware
 ├── persist-stamp/         # Firmware ID + format version check (host-tested)
 ├── firmware/
 │   └── on-off-light/      # Firmware: On/Off Light on a WS2812B LED
 │       ├── build.rs       # Linker script wiring
 │       └── src/main.rs    # Device Type, LED driver, entry point
-├── xtask/                 # `cargo xtask hil`: on-device tests on a Test Board
+├── xtask/                 # `cargo xtask hil` and `pairing-code`
 ├── docs/                  # architecture.md and ADRs
 ├── Cargo.toml             # Workspace, shared dependencies and git pins
 ├── espflash.toml          # Makes espflash flash partitions.csv

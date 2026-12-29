@@ -27,3 +27,6 @@ target/
 
 # Test Board opt-in for `cargo xtask hil`: probe serial numbers (README.md)
 /test-boards.txt
+
+# The secret used to derive every Device's Setup Passcode.
+/build-secret.hex

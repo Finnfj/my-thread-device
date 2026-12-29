@@ -2,7 +2,7 @@
 
 This repository builds self-built, personal smart-home **Devices** that speak Matter over Thread, in no_std Rust. The words used here are defined in [GLOSSARY.md](../GLOSSARY.md); the reasons behind each choice are in [docs/adr/](adr/).
 
-> **Status (2026-11):** this describes the target shape. The workspace has the Platform crate and one Firmware (the WS2812 On/Off Light), and `xtask/` runs the on-device tests (`cargo xtask hil`). `identity/` does not exist yet. Commissioning State and Network State persist in `matter-kv`, stamped with the Firmware ID. Application State is only what rs-matter's On/Off cluster stores itself, and the Factory Reset gesture is not implemented yet.
+> **Status (2026-12):** the workspace has the Platform, the `identity/` derivation crate, one Firmware (the WS2812 On/Off Light), and host commands in `xtask/`. Commissioning State and Network State persist in `matter-kv`, stamped with the Firmware ID. Application State is only what rs-matter's On/Off cluster stores itself, and the Factory Reset gesture is not implemented yet.
 
 ## Layers
 

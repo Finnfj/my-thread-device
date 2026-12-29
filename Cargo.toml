@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members  = ["platform", "persist-stamp", "firmware/on-off-light"]
+members  = ["platform", "persist-stamp", "identity", "firmware/on-off-light"]
 # The host-side dev tool: its own workspace, so that `--workspace` builds for
 # the ESP32-C6 never try to compile it (`cargo xtask`, see .cargo/config.toml).
 exclude  = ["xtask"]
@@ -14,8 +14,11 @@ version      = "0.1.0"
 license      = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
+hmac          = { version = "=0.13.0", default-features = false }
+identity      = { path = "identity" }
 platform      = { path = "platform" }
 persist-stamp = { path = "persist-stamp" }
+sha2          = { version = "=0.11.1", default-features = false }
 
 # ESP-HAL — log-04 instead of defmt
 esp-hal = { version = "~1.3.0", features = ["log-04", "esp32c6", "unstable"] }

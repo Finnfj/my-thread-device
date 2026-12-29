@@ -22,11 +22,9 @@
 //! Firmware ID and a format version; a Device that boots into another
 //! Firmware's state, or another format, Factory Resets (ADR 0009).
 //! A Firmware keeps its Application State under [`APPLICATION_KEYS`], in the
-//! same partition. Device Identity and Power Mode move in here in later
-//! steps. For now the stack
-//! runs with a random Discriminator and EUI-64 on every boot and the shared
-//! test Setup Passcode; the per-Device Setup Passcode required by ADR 0003
-//! arrives with Device Identity (ADR 0007).
+//! same partition. Device Identity is derived from the eFuse MAC and Build
+//! Secret, so it remains stable across reboots and Factory Resets (ADR 0007).
+//! Power Mode handling is a later step.
 //!
 //! The Platform does not pick a panic handler: each Firmware links one (the
 //! On/Off Light uses esp-backtrace's), and the on-device tests link
@@ -45,22 +43,26 @@ pub use persist::APPLICATION_KEYS;
 #[cfg(test)]
 mod test_support;
 
+mod build_secret {
+    include!(concat!(env!("OUT_DIR"), "/build_secret.rs"));
+}
+
 use core::future::Future;
 use core::pin::pin;
 
 use embassy_futures::select::{Either, select};
 use esp_alloc::heap_allocator;
 use esp_hal::clock::CpuClock;
+use esp_hal::efuse;
 use esp_hal::peripherals::{ADC1, BT, FLASH, IEEE802154, Peripherals, RNG, TIMG0};
 use esp_hal::ram;
 use esp_hal::rng::{Trng, TrngSource};
 use esp_hal::timer::timg::TimerGroup;
+use identity::derive_device_identity;
 use log::info;
-use rs_matter_embassy::matter::crypto::{Crypto, Rng, default_crypto};
+use rs_matter_embassy::matter::crypto::{Crypto, default_crypto};
 use rs_matter_embassy::matter::dm::clusters::basic_info::BasicInfoConfig;
-use rs_matter_embassy::matter::dm::devices::test::{
-    DAC_PRIVKEY, TEST_BASIC_COMM, TEST_DEV_ATT, TEST_DEV_DET,
-};
+use rs_matter_embassy::matter::dm::devices::test::{DAC_PRIVKEY, TEST_DEV_ATT, TEST_DEV_DET};
 use rs_matter_embassy::matter::dm::endpoints::ROOT_ENDPOINT_ID;
 use rs_matter_embassy::matter::dm::{Async, AsyncHandler, ChainedHandler, Dataver, Endpoint, Node};
 use rs_matter_embassy::matter::error::Error;
@@ -197,15 +199,14 @@ impl Platform {
     pub fn start(firmware_id: &'static str, p: PlatformPeripherals) -> Self {
         // TRNG source — must be created before calling Trng::try_new().
         let trng_source = TrngSource::new(p.rng, p.adc1);
-        let mut trng = Trng::try_new().unwrap();
+        let trng = Trng::try_new().unwrap();
 
-        // A random Discriminator, as in the upstream example, until Device
-        // Identity (ADR 0007) gives each Device its own.
-        let discriminator = (trng.random() & 0xfff) as u16;
-
-        // Random IEEE EUI-64 for this Thread device instance.
-        let mut ieee_eui64 = [0u8; 8];
-        trng.fill_bytes(&mut ieee_eui64);
+        let base_mac = efuse::base_mac_address();
+        let mut factory_mac = [0u8; 6];
+        factory_mac.copy_from_slice(base_mac.as_bytes());
+        let mac_ext = efuse::read_field_le::<[u8; 2]>(efuse::MAC_EXT);
+        let device_identity =
+            derive_device_identity(&build_secret::BUILD_SECRET, factory_mac, mac_ext);
 
         // Start the Embassy runtime.
         let timg0 = TimerGroup::new(p.timg0);
@@ -216,8 +217,12 @@ impl Platform {
         let stack: &'static Stack = mk_static!(Stack).init_with(Stack::init(
             &TEST_BASIC_INFO,
             BasicCommData {
-                password: TEST_BASIC_COMM.password,
-                discriminator,
+                password: device_identity
+                    .pairing_data
+                    .setup_passcode
+                    .to_le_bytes()
+                    .into(),
+                discriminator: device_identity.pairing_data.discriminator,
             }
             .into(),
             &TEST_DEV_ATT,
@@ -230,7 +235,7 @@ impl Platform {
             bt: p.bt,
             stack,
             store: persist::open(p.flash, firmware_id),
-            ieee_eui64,
+            ieee_eui64: device_identity.thread_eui64,
         }
     }
 

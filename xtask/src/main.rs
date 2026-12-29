@@ -2,6 +2,7 @@
 //!
 //! ```text
 //! cargo xtask hil [TEST_FILTER...]
+//! cargo xtask pairing-code <mac>
 //! ```
 //!
 //! `hil` runs the on-device tests (ADR 0011) on a Test Board through probe-rs.
@@ -11,23 +12,38 @@
 //! that probe by serial number, so no other connected Board is touched.
 //! TEST_FILTERs are passed on to probe-rs: only tests whose names contain one
 //! of them run.
+//!
+//! `pairing-code` derives and prints the Matter QR payload and manual Pairing
+//! Code for a factory MAC using the repository's Build Secret.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::{env, fs};
 
+use identity::{derive_pairing_data, parse_build_secret};
+use rs_matter_pairing::BasicCommData;
+use rs_matter_pairing::DiscoveryCapabilities;
+use rs_matter_pairing::qr::{CommFlowType, QrPayload, no_optional_data};
+
 /// The Test Board opt-in list, relative to the repository root. Gitignored.
 const TEST_BOARDS_FILE: &str = "test-boards.txt";
 const TARGET: &str = "riscv32imac-unknown-none-elf";
 const CHIP: &str = "esp32c6";
+const BUILD_SECRET_ENV: &str = "DEVICE_BUILD_SECRET";
+const BUILD_SECRET_FILE: &str = "build-secret.hex";
+const TEST_VENDOR_ID: u16 = 0xfff1;
+const TEST_PRODUCT_ID: u16 = 0x8001;
+const TEST_SERIAL_NO: &str = "123456789";
 
 fn main() -> ExitCode {
     let mut args = env::args().skip(1);
     let result = match args.next().as_deref() {
         Some("hil") => hil(args.collect()),
+        Some("pairing-code") => pairing_code(args.collect()),
         _ => Err(String::from(
-            "usage: cargo xtask hil [TEST_FILTER...]\n\n  \
-             hil   run the on-device tests on a Test Board (see README.md, On-device tests)",
+            "usage: cargo xtask <COMMAND>\n\n  \
+             hil [TEST_FILTER...]  run on-device tests on an opted-in Test Board\n  \
+             pairing-code <mac>   print the Matter QR payload and manual code",
         )),
     };
     match result {
@@ -37,6 +53,92 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn pairing_code(args: Vec<String>) -> Result<ExitCode, String> {
+    let [mac] = args.as_slice() else {
+        return Err(String::from(
+            "usage: cargo xtask pairing-code <mac> (six colon-separated bytes)",
+        ));
+    };
+    let factory_mac = parse_factory_mac(mac)?;
+    let build_secret = load_build_secret(&root())?;
+    let pairing_data = derive_pairing_data(&build_secret, factory_mac);
+    let comm_data = BasicCommData {
+        password: pairing_data.setup_passcode.to_le_bytes().into(),
+        discriminator: pairing_data.discriminator,
+    };
+    let manual_code = comm_data.compute_pretty_pairing_code();
+    let payload = QrPayload::new(
+        DiscoveryCapabilities::BLE,
+        CommFlowType::Standard,
+        comm_data,
+        TEST_VENDOR_ID,
+        TEST_PRODUCT_ID,
+        TEST_SERIAL_NO,
+        no_optional_data,
+    );
+    let mut buffer = [0; 512];
+    let qr_text = payload
+        .as_str(&mut buffer)
+        .map_err(|error| format!("cannot encode Matter QR payload: {error:?}"))?
+        .0;
+
+    println!("PairingCode: [{manual_code}]");
+    println!("SetupQRCode: [{qr_text}]");
+    Ok(ExitCode::SUCCESS)
+}
+
+fn parse_factory_mac(value: &str) -> Result<[u8; 6], String> {
+    let parts: Vec<&str> = value.split(':').collect();
+    if parts.len() != 6 {
+        return Err(String::from(
+            "MAC must be six colon-separated bytes, for example 58:e6:c5:f9:7d:8c",
+        ));
+    }
+
+    let mut mac = [0u8; 6];
+    for (index, part) in parts.iter().enumerate() {
+        if part.len() != 2 {
+            return Err(String::from(
+                "each MAC byte must have exactly two hex digits",
+            ));
+        }
+        mac[index] = u8::from_str_radix(part, 16)
+            .map_err(|_| String::from("MAC bytes must be hexadecimal"))?;
+    }
+    Ok(mac)
+}
+
+fn load_build_secret(root: &Path) -> Result<[u8; 32], String> {
+    let secret_path = root.join(BUILD_SECRET_FILE);
+    let (secret_text, source) = match env::var_os(BUILD_SECRET_ENV) {
+        Some(value) => (
+            value
+                .into_string()
+                .map_err(|_| format!("{BUILD_SECRET_ENV} must contain hexadecimal text"))?,
+            BUILD_SECRET_ENV,
+        ),
+        None => match fs::read_to_string(&secret_path) {
+            Ok(value) => (value, BUILD_SECRET_FILE),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Err(format!(
+                    "Missing Build Secret: set {BUILD_SECRET_ENV} to 64 hexadecimal \
+                     characters or create {} (gitignored).",
+                    secret_path.display()
+                ));
+            }
+            Err(error) => {
+                return Err(format!(
+                    "Cannot read Build Secret from {}: {error}",
+                    secret_path.display()
+                ));
+            }
+        },
+    };
+
+    parse_build_secret(secret_text.trim())
+        .map_err(|error| format!("Invalid Build Secret in {source}: {error}"))
 }
 
 /// The repository root: xtask's manifest sits one level below it.

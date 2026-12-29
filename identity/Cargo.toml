@@ -1,0 +1,12 @@
+[package]
+name                   = "identity"
+description            = "Pure Device Identity derivation shared by Firmware and host tools."
+edition.workspace      = true
+rust-version.workspace = true
+version.workspace      = true
+license.workspace      = true
+publish                = false
+
+[dependencies]
+hmac = { workspace = true }
+sha2 = { workspace = true }

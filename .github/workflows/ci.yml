@@ -48,6 +48,14 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
+      # Firmware builds require a Build Secret. CI uses a fresh test-only
+      # value; it must never be used to commission a real Device.
+      - name: Generate ephemeral Build Secret
+        run: |
+          secret=$(openssl rand -hex 32)
+          echo "::add-mask::$secret"
+          echo "DEVICE_BUILD_SECRET=$secret" >> "$GITHUB_ENV"
+
       # xtask is its own workspace (it builds for the host), so --all skips it.
       - name: Format
         run: |
@@ -73,6 +81,8 @@ jobs:
       # Pure-logic crates build for the host to run their tests there.
       - name: Host tests
         run: |
+          cargo clippy --package identity --tests --locked --target host-tuple -- -D warnings
+          cargo test --package identity --locked --target host-tuple
           cargo clippy --package persist-stamp --tests --locked --target host-tuple -- -D warnings
           cargo test --package persist-stamp --locked --target host-tuple
 
