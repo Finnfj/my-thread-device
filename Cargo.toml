@@ -9,7 +9,7 @@ default-members = ["firmware/on-off-light"]
 
 [workspace.package]
 edition      = "2024"
-rust-version = "1.92"
+rust-version = "1.100"
 version      = "0.1.0"
 license      = "MIT OR Apache-2.0"
 
@@ -18,52 +18,47 @@ platform      = { path = "platform" }
 persist-stamp = { path = "persist-stamp" }
 
 # ESP-HAL — log-04 instead of defmt
-esp-hal = { version = "~1.2.3", features = ["log-04", "esp32c6", "unstable"] }
+esp-hal = { version = "~1.3.0", features = ["log-04", "esp32c6", "unstable"] }
 
-esp-rtos = { version = "0.4.0", features = [
+esp-rtos = { version = "0.5.0", features = [
   "esp-radio",
   "embassy",
   "esp32c6",
 ] }
 
-esp-bootloader-esp-idf  = { version = "0.6.0", features = ["log-04", "esp32c6"] }
-esp-alloc               = "0.11.0"
+esp-bootloader-esp-idf  = { version = "0.7.0", features = [
+  "log-04",
+  "esp32c6",
+  "unstable-hal",
+  "embedded-storage",
+] }
+esp-alloc               = "0.12.0"
 # Each Firmware turns on `panic-handler` itself: the on-device tests (ADR 0011)
 # link the Platform with embedded-test's panic handler instead.
-esp-backtrace           = { version = "0.20", features = ["println", "esp32c6"] }
-esp-println             = { version = "0.18.0", features = ["log-04", "esp32c6"] }
+esp-backtrace           = { version = "0.21", features = ["log-04", "esp32c6"] }
+esp-println             = { version = "0.19.0", features = ["log-04", "esp32c6"] }
 # IEEE 802.15.4 + BLE radio (Thread commissioning + operation)
-# A pre-release on purpose (ADR-0012): 1.0.0-beta.1 is the first esp-radio on
-# crates.io whose BLE connector implements bt-hci-transport, the transport
-# trait that rs-matter-embassy's bt-hci 0.10 / trouble-host 0.8 accept.
-# 1.0.0-beta.2 is yanked.
-esp-radio              = { version = "1.0.0-beta.1", features = ["ble", "log-04", "unstable", "esp32c6"] }
-# Flash access for Persisted State; `embedded-storage` gives FlashStorage the
-# NorFlash traits that sequential-storage (under SeqMapKvBlobStore) needs.
-esp-storage             = { version = "0.10", features = ["embedded-storage", "esp32c6"] }
-# The NorFlash traits themselves: the Platform forwards them through a borrowed
-# FlashStorage to read the stamp before it decides on a Factory Reset.
+# A pre-release on purpose (ADR-0012): rs-matter-embassy's current ESP stack
+# requires 1.0.0-rc.0 with esp-hal 1.3 and the BLE transport trait.
+esp-radio              = { version = "1.0.0-rc.0", features = ["ble", "log-04", "unstable", "esp32c6"] }
+# The partition-scoped FlashRegion implements the NorFlash traits that
+# sequential-storage (under SeqMapKvBlobStore) needs.
 embedded-storage        = "0.3"
-# Provides the memory_range! macro for reclaimed-RAM calculation
-esp-metadata-generated  = "0.5"
+# Keep the generated chip metadata aligned with the ESP-HAL/radio stack.
+esp-metadata-generated  = "0.7"
 
 # Embassy
 embassy-executor = "0.10.0"
-embassy-sync     = "0.8"
+embassy-sync     = "0.9"
 embassy-futures  = "0.1"
-# BlockingAsync: the async NorFlash view of esp-storage that SeqMapKvBlobStore takes
+# BlockingAsync: the async NorFlash view that SeqMapKvBlobStore takes
 embassy-embedded-hal = "0.6"
 
-# Matter over Thread stack (git: rs-matter-embassy is not on crates.io).
-# At 37466c1, the newest commit on crates.io rs-matter 0.5 and openthread 0.5.
-# Every later commit implements rs-matter's `NetStack::run_native`, which only
-# rs-matter's git main has, and patches openthread to git; esp-hal 1.3 (a53c519
-# onward) also needs openthread-driver-esp from git. Its root Cargo.toml
-# patches esp-* and embassy crates to git too, for its Wi-Fi and Ethernet
-# `embassy-net` feature, which we leave off: our features build against the
-# crates.io esp-* above, and the embassy patch below is all the lockfile needs.
-# Unpin when: a rs-matter-embassy release is on crates.io.
-rs-matter-embassy = { git = "https://github.com/sysgrok/rs-matter-embassy", rev = "37466c15bf7e1c74bcf56702498ca040df6d871b", features = [
+# Matter over Thread stack. Its current ESP example requires the native Matter
+# stack API and OpenThread's TCP/shared-UDP changes, which are not in the latest
+# crates.io releases.
+# Unpin when: a crates.io release above the 0.0.0 placeholder has the `esp-thread` feature.
+rs-matter-embassy = { git = "https://github.com/sysgrok/rs-matter-embassy", rev = "51e0281082a577bb782ed8f30cce75c3b50ff35c", features = [
   "esp-thread",
   "log",
   "openthread-heap-int-8192",
@@ -85,23 +80,37 @@ static_cell = "2.1.1"
 embedded-test = { version = "0.7.3", features = ["embassy-010", "external-executor", "log"] }
 # Host-side stdout for the tests' logger (probe-rs prints it).
 semihosting   = { version = "0.1", features = ["stdio"] }
-embassy-time  = "0.5"
+embassy-time  = "0.5.2"
 
 # Only for resolving the lockfile, which takes in rs-matter-embassy's optional
 # dependencies too: its `embassy-net` feature (off here) names the `ipv4`
 # feature, which only embassy-net on embassy main has. That embassy-net brings
 # embassy main's embassy-time, whose embassy-time-driver may be in the lockfile
 # only once (`links`), so that one is patched too. Of the two, only
-# embassy-time-driver is built: it is crates.io 0.2.2 plus tick-rate constants.
+# embassy-time-driver is built. Keep the patch revs aligned with embassy-net.
 # Leave embassy-time, embassy-time-queue-utils and embassy-executor on
 # crates.io: patching queue-utils pulls in a second embassy-executor-timer-queue
 # (see SEAM_CRATES in scripts/lockstep-guard.sh), and embassy main's
 # embassy-embedded-hal needs nightly.
-# Drop the patch when: an embassy-net release on crates.io has the `ipv4`
-# feature.
+# Drop these two patches when: an embassy-net release on crates.io has the `ipv4` feature.
 [patch.crates-io]
-embassy-net         = { git = "https://github.com/embassy-rs/embassy", rev = "153b9b2cb44f7bdc4ea3b3af85eb31b8950624f3" }
-embassy-time-driver = { git = "https://github.com/embassy-rs/embassy", rev = "153b9b2cb44f7bdc4ea3b3af85eb31b8950624f3" }
+# Needed for Matter's native stack API, not yet published on crates.io.
+# Drop the patch when the crates.io rs-matter source exports `NetStack::run_native`.
+rs-matter = { git = "https://github.com/project-chip/rs-matter", rev = "a6785099f09055d57bb6185b69c4f67f34b3daf3" }
+
+# OpenThread main supplies TCP and a shared UDP receive queue. Keep all active
+# OpenThread crates on one source commit.
+# Drop these patches when the matching crates.io OpenThread release includes `tcp`
+# and the shared UDP receive queue.
+openthread          = { git = "https://github.com/esp-rs/openthread", rev = "41a8aea07782a2b4817fce037284a984cf510365" }
+openthread-sys      = { git = "https://github.com/esp-rs/openthread", rev = "41a8aea07782a2b4817fce037284a984cf510365" }
+openthread-driver   = { git = "https://github.com/esp-rs/openthread", rev = "41a8aea07782a2b4817fce037284a984cf510365" }
+# The crates.io ESP driver still requires esp-hal 1.2 and esp-radio beta.1.
+# Drop the patch when its crates.io manifest requires esp-hal ~1.3 and esp-radio 1.0.0-rc.0.
+openthread-driver-esp = { git = "https://github.com/esp-rs/openthread", rev = "41a8aea07782a2b4817fce037284a984cf510365" }
+
+embassy-net         = { git = "https://github.com/embassy-rs/embassy", rev = "210c6ec7637a74a717b65cba90e1673d2cafb401" }
+embassy-time-driver = { git = "https://github.com/embassy-rs/embassy", rev = "210c6ec7637a74a717b65cba90e1673d2cafb401" }
 
 # For fine tuning these settings, please refer to https://doc.rust-lang.org/cargo/reference/profiles.html
 [profile.dev]

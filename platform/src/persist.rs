@@ -32,14 +32,16 @@ use core::ops::Range;
 use embassy_embedded_hal::adapter::BlockingAsync;
 use embedded_storage::nor_flash::{ErrorType, MultiwriteNorFlash, NorFlash, ReadNorFlash};
 use esp_bootloader_esp_idf::partitions::{
-    DataPartitionSubType, PARTITION_TABLE_MAX_LEN, PartitionType, read_partition_table,
+    DataPartitionSubType, Error as PartitionError, FlashRegion, FlashStorage,
+    PARTITION_TABLE_MAX_LEN, PartitionEntry, PartitionType, read_partition_table,
 };
+use esp_hal::flash::Config as FlashConfig;
 use esp_hal::peripherals::FLASH;
-use esp_storage::{FlashStorage, FlashStorageError};
 use log::{info, warn};
 use persist_stamp::{Stamp, Verdict};
 use rs_matter_embassy::matter::persist::{KV_BUF_SIZE, KvBlobStore, VENDOR_KEYS_START};
 use rs_matter_embassy::persist::SeqMapKvBlobStore;
+use static_cell::StaticCell;
 
 /// Label of the Persisted State partition in the repo's `partitions.csv`.
 const PARTITION_LABEL: &str = "matter-kv";
@@ -74,10 +76,9 @@ const _: () = assert!(PLATFORM_KEYS.start >= VENDOR_KEYS_START + 0x100);
 const STAMP_KEY: u16 = PLATFORM_KEYS.start;
 
 /// The store holding all Persisted State.
-pub(crate) type Store = StoreOn<'static>;
+pub(crate) type Store = SeqMapKvBlobStore<BlockingAsync<FlashRegion<'static, 'static>>>;
 
-/// The store over a [`FlashStorage`] that lives for `'d`.
-type StoreOn<'d> = SeqMapKvBlobStore<BlockingAsync<FlashStorage<'d>>>;
+static FLASH_CELL: StaticCell<FlashStorage<'static>> = StaticCell::new();
 
 /// Open the store on the `matter-kv` partition for the Firmware
 /// `firmware_id`, Factory Resetting first if another Firmware or format wrote
@@ -95,32 +96,34 @@ type StoreOn<'d> = SeqMapKvBlobStore<BlockingAsync<FlashStorage<'d>>>;
 ///
 /// Also if `firmware_id` is empty or longer than 32 bytes, or if the flash
 /// fails during a Factory Reset or while storing the stamp.
-pub(crate) fn open<'d>(flash: FLASH<'d>, firmware_id: &str) -> StoreOn<'d> {
-    open_on(FlashStorage::new(flash), firmware_id).0
+pub(crate) fn open(flash: FLASH<'static>, firmware_id: &str) -> Store {
+    let (region, partition) = partition_region(flash);
+    open_on(region, partition, firmware_id).0
 }
 
-/// Open the store on the `matter-kv` partition of `flash`, as [`open`] does,
-/// and say what the stamp check found.
+/// Open the store on the `matter-kv` partition view, as [`open`] does, and
+/// say what the stamp check found.
 ///
-/// Make one [`FlashStorage`] per boot and do everything through it. On the
-/// Test Board, a second one, made after the first had read the flash, could
-/// not read the partition table (PR #23); the cause is not confirmed. Panics
-/// as described on [`open`].
-fn open_on<'d>(mut flash: FlashStorage<'d>, firmware_id: &str) -> (StoreOn<'d>, Verdict) {
-    let range = partition_range(&mut flash);
+/// Make one flash driver and partition view per boot, as [`open`] does.
+fn open_on(
+    mut region: FlashRegion<'static, 'static>,
+    partition: PartitionEntry,
+    firmware_id: &str,
+) -> (Store, Verdict) {
+    let range = 0..partition.len();
     info!(
         "Persisted State in partition {PARTITION_LABEL} at {:#x}..{:#x}",
-        range.start, range.end
+        partition.offset(),
+        partition.offset() + partition.len()
     );
 
     let current = Stamp::new(firmware_id, FORMAT_VERSION);
     let mut buf = [0u8; KV_BUF_SIZE];
 
-    // Read the stamp through a borrowed flash, so the flash is still ours to
-    // erase afterwards.
+    // Read the stamp through a borrowed view, so it remains ours to erase.
     let verdict = {
         let mut store =
-            SeqMapKvBlobStore::new(BlockingAsync::new(Borrowed(&mut flash)), range.clone());
+            SeqMapKvBlobStore::new(BlockingAsync::new(Borrowed(&mut region)), range.clone());
         match store.load(STAMP_KEY, &mut buf) {
             Ok(stored) => {
                 let verdict = persist_stamp::check(stored, &current);
@@ -136,13 +139,13 @@ fn open_on<'d>(mut flash: FlashStorage<'d>, firmware_id: &str) -> (StoreOn<'d>, 
     };
 
     if verdict == Verdict::Mismatch {
-        flash
+        region
             .erase(range.start, range.end)
             .expect("Factory Reset: erasing matter-kv failed");
         info!("Factory Reset: erased {PARTITION_LABEL}.");
     }
 
-    let mut store = SeqMapKvBlobStore::new(BlockingAsync::new(flash), range);
+    let mut store = SeqMapKvBlobStore::new(BlockingAsync::new(region), range);
     if verdict != Verdict::Matches {
         let mut stamp = [0u8; persist_stamp::MAX_LEN];
         store
@@ -171,14 +174,24 @@ fn log_verdict(verdict: Verdict, stored: Option<&[u8]>, current: &Stamp<'_>) {
     }
 }
 
-/// The flash address range of the `matter-kv` partition, from the flashed
-/// partition table. Panics as described on [`open`].
-fn partition_range(flash: &mut FlashStorage<'_>) -> Range<u32> {
+/// Make the flash driver once, then return a plaintext view of `matter-kv`.
+/// Panics as described on [`open`].
+fn partition_region(flash: FLASH<'static>) -> (FlashRegion<'static, 'static>, PartitionEntry) {
+    let flash = FlashStorage::new(flash, FlashConfig::default())
+        .expect("cannot initialize the flash driver");
+    let flash = FLASH_CELL.init(flash);
+    let partition = partition_entry(flash);
+    let region = partition
+        .as_flash_region(flash)
+        .expect("matter-kv must be a plaintext partition");
+    (region, partition)
+}
+
+/// The `matter-kv` partition from the flashed partition table.
+fn partition_entry(flash: &mut FlashStorage<'static>) -> PartitionEntry {
     let mut table_buf = [0u8; PARTITION_TABLE_MAX_LEN];
     let table = match read_partition_table(flash, &mut table_buf) {
         Ok(table) => table,
-        // The flash size is what esp-storage measured; it rejects every read
-        // past it, so a wrong size shows up here as a storage error.
         Err(e) => panic!(
             "cannot read the partition table: {e:?} (flash size {} bytes)",
             flash.capacity()
@@ -194,22 +207,22 @@ fn partition_range(flash: &mut FlashStorage<'_>) -> Range<u32> {
         "matter-kv must be a data partition with subtype `undefined`",
     );
 
-    partition.offset()..partition.offset() + partition.len()
+    partition
 }
 
-/// A borrowed [`FlashStorage`] that a [`SeqMapKvBlobStore`] can work on.
+/// A borrowed [`FlashRegion`] that a [`SeqMapKvBlobStore`] can work on.
 ///
 /// embedded-storage forwards `ReadNorFlash` and `NorFlash` through `&mut T`,
 /// but not `MultiwriteNorFlash`, which the store needs (checked in
 /// embedded-storage 0.3.1).
-struct Borrowed<'a, 'd>(&'a mut FlashStorage<'d>);
+struct Borrowed<'a>(&'a mut FlashRegion<'static, 'static>);
 
-impl ErrorType for Borrowed<'_, '_> {
-    type Error = FlashStorageError;
+impl ErrorType for Borrowed<'_> {
+    type Error = PartitionError;
 }
 
-impl<'d> ReadNorFlash for Borrowed<'_, 'd> {
-    const READ_SIZE: usize = <FlashStorage<'d> as ReadNorFlash>::READ_SIZE;
+impl ReadNorFlash for Borrowed<'_> {
+    const READ_SIZE: usize = <FlashRegion<'static, 'static> as ReadNorFlash>::READ_SIZE;
 
     fn read(&mut self, offset: u32, bytes: &mut [u8]) -> Result<(), Self::Error> {
         ReadNorFlash::read(self.0, offset, bytes)
@@ -220,9 +233,9 @@ impl<'d> ReadNorFlash for Borrowed<'_, 'd> {
     }
 }
 
-impl<'d> NorFlash for Borrowed<'_, 'd> {
-    const WRITE_SIZE: usize = <FlashStorage<'d> as NorFlash>::WRITE_SIZE;
-    const ERASE_SIZE: usize = <FlashStorage<'d> as NorFlash>::ERASE_SIZE;
+impl NorFlash for Borrowed<'_> {
+    const WRITE_SIZE: usize = <FlashRegion<'static, 'static> as NorFlash>::WRITE_SIZE;
+    const ERASE_SIZE: usize = <FlashRegion<'static, 'static> as NorFlash>::ERASE_SIZE;
 
     fn write(&mut self, offset: u32, bytes: &[u8]) -> Result<(), Self::Error> {
         NorFlash::write(self.0, offset, bytes)
@@ -233,14 +246,13 @@ impl<'d> NorFlash for Borrowed<'_, 'd> {
     }
 }
 
-impl MultiwriteNorFlash for Borrowed<'_, '_> {}
+impl MultiwriteNorFlash for Borrowed<'_> {}
 
 /// On-device tests (ADR 0011): they erase the whole `matter-kv` partition.
 #[cfg(test)]
 #[embedded_test::tests(default_timeout = 10)]
 mod tests {
     use esp_hal::peripherals::Peripherals;
-    use esp_storage::FlashStorage;
     use persist_stamp::{Stamp, Verdict};
     use rs_matter_embassy::matter::persist::{KV_BUF_SIZE, KvBlobStore};
 
@@ -258,7 +270,7 @@ mod tests {
         esp_hal::init(esp_hal::Config::default())
     }
 
-    // Each test makes a single FlashStorage, as `open_on` asks.
+    // Each test makes a single flash driver and partition view.
 
     // A check across a reset takes two tests, because probe-rs resets the
     // chip before each test and a test can't span a reset of its own.
@@ -270,12 +282,11 @@ mod tests {
     /// would, then store [`VALUE`].
     #[test]
     fn survives_reset_1_store(p: Peripherals) {
-        let mut flash = FlashStorage::new(p.FLASH);
-        let range = super::partition_range(&mut flash);
-        flash
-            .erase(range.start, range.end)
+        let (mut region, partition) = super::partition_region(p.FLASH);
+        region
+            .erase(0, partition.len())
             .expect("erasing matter-kv failed");
-        let (mut store, _) = super::open_on(flash, FIRMWARE_ID);
+        let (mut store, _) = super::open_on(region, partition, FIRMWARE_ID);
         let mut buf = [0u8; KV_BUF_SIZE];
 
         store.store(KEY, VALUE, &mut buf).expect("store failed");
@@ -314,12 +325,11 @@ mod tests {
     /// Firmware's state.
     #[test]
     fn wipes_other_firmware_1_store(p: Peripherals) {
-        let mut flash = FlashStorage::new(p.FLASH);
-        let range = super::partition_range(&mut flash);
-        flash
-            .erase(range.start, range.end)
+        let (mut region, partition) = super::partition_region(p.FLASH);
+        region
+            .erase(0, partition.len())
             .expect("erasing matter-kv failed");
-        let (mut store, verdict) = super::open_on(flash, OTHER_FIRMWARE_ID);
+        let (mut store, verdict) = super::open_on(region, partition, OTHER_FIRMWARE_ID);
         assert_eq!(verdict, Verdict::Fresh, "an erased matter-kv is not fresh");
         let mut buf = [0u8; KV_BUF_SIZE];
 
@@ -330,7 +340,8 @@ mod tests {
     /// Firmware's stamp, Factory Resets, and stamps `matter-kv` as its own.
     #[test]
     fn wipes_other_firmware_2_boot(p: Peripherals) -> Result<(), &'static str> {
-        let (mut store, verdict) = super::open_on(FlashStorage::new(p.FLASH), FIRMWARE_ID);
+        let (region, partition) = super::partition_region(p.FLASH);
+        let (mut store, verdict) = super::open_on(region, partition, FIRMWARE_ID);
         if verdict != Verdict::Mismatch {
             return Err(
                 "matter-kv held no other Firmware's stamp: wipes_other_firmware_1_store must run first, in the same run",

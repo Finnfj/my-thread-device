@@ -13,7 +13,7 @@ use embassy_sync::signal::Signal;
 // The panic handler: prints the panic and a backtrace to the serial log.
 use esp_backtrace as _;
 use esp_hal::gpio::Level;
-use esp_hal::rmt::{PulseCode, Rmt, TxChannelConfig, TxChannelCreator as _};
+use esp_hal::rmt::{PulseCode, Rmt, RmtConfig, TxConfig};
 use esp_hal::time::Rate;
 use platform::{Platform, PlatformPeripherals};
 use rs_matter_embassy::matter::dm::clusters::app::on_off::{self, EffectVariantEnum, OnOffHooks};
@@ -90,10 +90,10 @@ const T0L: u16 = 68; // 0-bit  LOW   ~850 ns
 const T1H: u16 = 64; // 1-bit  HIGH  ~800 ns
 const T1L: u16 = 36; // 1-bit  LOW   ~450 ns
 
-/// Encode one on/off colour as 24 WS2812 bit-pulses + 1 end marker (GRB order).
-fn ws2812_encode(on: bool) -> [PulseCode; 25] {
+/// Encode one on/off colour as 24 WS2812 bit-pulses in GRB order.
+fn ws2812_encode(on: bool) -> [PulseCode; 24] {
     let (r, g, b): (u8, u8, u8) = if on { (255, 80, 0) } else { (0, 0, 0) };
-    let mut data = [PulseCode::default(); 25];
+    let mut data = [PulseCode::default(); 24];
     let mut idx = 0usize;
     for byte in [g, r, b] {
         for bit in (0..8u8).rev() {
@@ -105,7 +105,6 @@ fn ws2812_encode(on: bool) -> [PulseCode; 25] {
             idx += 1;
         }
     }
-    data[24] = PulseCode::end_marker();
     data
 }
 
@@ -142,7 +141,6 @@ async fn main(_s: Spawner) {
             rng: peripherals.RNG,
             adc1: peripherals.ADC1,
             timg0: peripherals.TIMG0,
-            from_cpu_intr0: peripherals.FROM_CPU_INTR0,
             ieee802154: peripherals.IEEE802154,
             bt: peripherals.BT,
             flash: peripherals.FLASH,
@@ -174,16 +172,13 @@ async fn main(_s: Spawner) {
         );
 
     // Initialise the WS2812 LED driver on GPIO8 using the RMT peripheral.
-    // We configure the channel at 80 MHz with no clock divider (12.5 ns/tick).
-    let rmt = Rmt::new(peripherals.RMT, Rate::from_mhz(80)).unwrap();
-    let rmt_config = TxChannelConfig::default()
-        .with_clk_divider(1)
-        .with_idle_output_level(Level::Low)
-        .with_idle_output(true)
-        .with_carrier_modulation(false);
+    // We configure the channel at 80 MHz (12.5 ns/tick).
+    let rmt = Rmt::new(peripherals.RMT, RmtConfig::default()).unwrap();
+    let tx_config = TxConfig::default()
+        .with_tick_rate(Rate::from_mhz(80))
+        .with_idle_level(Level::Low);
     let mut led_ch = rmt
-        .channel0
-        .configure_tx(&rmt_config)
+        .tx_channel(peripherals.RMT_CH0, tx_config)
         .unwrap()
         .with_pin(peripherals.GPIO8);
 
@@ -193,8 +188,7 @@ async fn main(_s: Spawner) {
         loop {
             let on = LED_SIGNAL.wait().await;
             let data = ws2812_encode(on);
-            let transaction = led_ch.transmit(&data).unwrap();
-            led_ch = transaction.wait().unwrap();
+            led_ch.transmit(&data).unwrap();
         }
     };
 
