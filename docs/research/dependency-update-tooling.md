@@ -107,7 +107,7 @@ Cargo semantics for reference: https://doc.rust-lang.org/cargo/reference/overrid
 
 ## 4. Grouping the `esp-*` family
 
-The nine crates are `esp-hal`, `esp-radio`, `esp-rtos`, `esp-bootloader-esp-idf`, `esp-alloc`, `esp-backtrace`, `esp-println`, `esp-storage` and `esp-metadata-generated`. All are crates.io deps, so name = package name.
+The eight crates are `esp-hal`, `esp-radio`, `esp-rtos`, `esp-bootloader-esp-idf`, `esp-alloc`, `esp-backtrace`, `esp-println` and `esp-metadata-generated`. All are crates.io deps, so name = package name.
 
 ### Renovate
 

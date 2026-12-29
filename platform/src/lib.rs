@@ -51,11 +51,10 @@ use core::pin::pin;
 use embassy_futures::select::{Either, select};
 use esp_alloc::heap_allocator;
 use esp_hal::clock::CpuClock;
-use esp_hal::peripherals::{ADC1, BT, FLASH, FROM_CPU_INTR0, IEEE802154, Peripherals, RNG, TIMG0};
+use esp_hal::peripherals::{ADC1, BT, FLASH, IEEE802154, Peripherals, RNG, TIMG0};
 use esp_hal::ram;
 use esp_hal::rng::{Trng, TrngSource};
 use esp_hal::timer::timg::TimerGroup;
-use esp_metadata_generated::memory_range;
 use log::info;
 use rs_matter_embassy::matter::crypto::{Crypto, Rng, default_crypto};
 use rs_matter_embassy::matter::dm::clusters::basic_info::BasicInfoConfig;
@@ -86,8 +85,7 @@ const BUMP_SIZE: usize = 25_000 + BTP_BUMP_SIZE;
 const HEAP_SIZE: usize = 102_400;
 
 /// Reclaimed DRAM2_UNINIT region handed to the second heap allocator.
-const RECLAIMED_RAM: usize =
-    memory_range!("DRAM2_UNINIT").end - memory_range!("DRAM2_UNINIT").start;
+const RECLAIMED_RAM: usize = esp_bootloader_esp_idf::RECLAIMED_MEMORY_SIZE;
 
 /// The Matter stack type every Device runs.
 type Stack = MatterStack<'static, BUMP_SIZE, EmbassyThreadNetwork>;
@@ -166,7 +164,6 @@ pub struct PlatformPeripherals {
     pub rng: RNG<'static>,
     pub adc1: ADC1<'static>,
     pub timg0: TIMG0<'static>,
-    pub from_cpu_intr0: FROM_CPU_INTR0<'static>,
     pub ieee802154: IEEE802154<'static>,
     pub bt: BT<'static>,
     pub flash: FLASH<'static>,
@@ -210,9 +207,9 @@ impl Platform {
         let mut ieee_eui64 = [0u8; 8];
         trng.fill_bytes(&mut ieee_eui64);
 
-        // Start the Embassy runtime (timer + the scheduler's cross-CPU interrupt).
+        // Start the Embassy runtime.
         let timg0 = TimerGroup::new(p.timg0);
-        esp_rtos::start(timg0.timer0, p.from_cpu_intr0);
+        esp_rtos::start(timg0.timer0);
 
         // Allocate the Matter stack statically — its footprint is ~35-50 KB and
         // a stack allocation of that size would blow the program stack.

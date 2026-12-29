@@ -12,7 +12,7 @@ flowchart TB
     PF["Platform crate<br/>stack setup · Persisted State · Device Identity · Factory Reset · Power Mode"]
     MT["rs-matter / rs-matter-stack / rs-matter-embassy<br/>Matter data model, Commissioning, fabrics"]
     OT["OpenThread (esp-rs bindings)<br/>Thread networking, SRP"]
-    HAL["esp-hal · esp-radio · esp-storage · Embassy"]
+    HAL["esp-hal · esp-radio · esp-bootloader-esp-idf · Embassy"]
     BD["Board (ESP32-C6)"]
     FW --> PF --> MT --> OT --> HAL --> BD
     PF --> HAL
@@ -56,7 +56,7 @@ Persisted State lives in a dedicated `matter-kv` data partition defined by the r
 
 ## Power
 
-Every Device is an Always-On Device today. Sleepy Devices (Thread sleepy end device / Matter ICD) are the target for battery Devices but are blocked on ESP 802.15.4 radio sleep. ESP32 deep sleep with a reboot from scratch on every wake was rejected. An event-driven sensor may deep sleep between check-ins once each wake resumes its Thread and Matter state instead of starting over. ([ADR 0005](adr/0005-sleepy-devices-as-thread-sed-not-deep-sleep.md))
+Every Device is an Always-On Device today. Sleepy Devices (Thread sleepy end device / Matter ICD) are the target for battery Devices, but the Platform still needs to wire the available ESP 802.15.4 radio sleep and Matter ICD capabilities together and validate them on hardware. ESP32 deep sleep with a reboot from scratch on every wake was rejected. An event-driven sensor may deep sleep between check-ins once each wake resumes its Thread and Matter state instead of starting over. ([ADR 0005](adr/0005-sleepy-devices-as-thread-sed-not-deep-sleep.md))
 
 ## Testing
 
