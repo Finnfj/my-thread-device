@@ -469,7 +469,7 @@ impl Platform {
         let mut reset = pin!(watch_boot_button(button, reset_feedback));
         let mut lifecycle = pin!(watch_lifecycle(stack, &crypto, &policy));
         let mut hardware = pin!(hardware);
-        let mut control = pin!(async {
+        let mut supervisor = pin!(async {
             let mut hardware_finished = false;
             loop {
                 if hardware_finished {
@@ -487,20 +487,20 @@ impl Platform {
             }
         });
 
-        match select(&mut matter, &mut control).await {
+        match select(&mut matter, &mut supervisor).await {
             Either::First(result) => result,
-            Either::Second(Ok(RunEvent::FactoryReset)) => {
-                info!("Factory Reset gesture accepted.");
-                kv.access(|store, buf| {
-                    persist::request_reset(store, buf, persist::ResetRequest::FactoryReset)
-                })?;
-                esp_hal::system::software_reset();
-            }
-            Either::Second(Ok(RunEvent::Decommission)) => {
-                info!("Last fabric removed; Decommissioning and rebooting.");
-                kv.access(|store, buf| {
-                    persist::request_reset(store, buf, persist::ResetRequest::Decommission)
-                })?;
+            Either::Second(Ok(event)) => {
+                let request = match event {
+                    RunEvent::FactoryReset => {
+                        info!("Factory Reset gesture accepted.");
+                        persist::ResetRequest::FactoryReset
+                    }
+                    RunEvent::Decommission => {
+                        info!("Last fabric removed; Decommissioning and rebooting.");
+                        persist::ResetRequest::Decommission
+                    }
+                };
+                kv.access(|store, buf| persist::request_reset(store, buf, request))?;
                 esp_hal::system::software_reset();
             }
             Either::Second(Err(error)) => Err(error),

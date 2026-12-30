@@ -14,4 +14,4 @@ Application State outlives Decommissioning (a light remembers its start-up behav
 
 - Device Identity supplies the stable Discriminator and IEEE 802.15.4 EUI-64. The EUI-64 is also the SRP host name, which OpenThread keeps in its persisted settings together with the SRP key (checked in rs-matter-embassy @51e0281).
 - rs-matter does not do the automatic clearing on its own: `RemoveFabric` deletes only that fabric's record, and the Thread dataset stays stored (checked in rs-matter-node @a678509, `remove_fabric`). The Platform has to notice that the last fabric is gone and clear Network State itself.
-- After clearing Network State on Decommissioning, the Platform reboots the Device, so it comes back exactly like a freshly flashed one (uncommissioned, advertising over BLE) instead of tearing down Thread while running.
+- After clearing Network State on Decommissioning, the Platform reboots the Device. It comes back uncommissioned and advertising over BLE, with Application State retained, instead of tearing down Thread while running.

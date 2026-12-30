@@ -84,7 +84,7 @@ impl Log for SemihostingLogger {
 #[embedded_test::tests(default_timeout = 10, executor = esp_rtos::embassy::Executor::new())]
 mod tests {
     use embassy_time::{Duration, Instant, Timer};
-    use esp_hal::gpio::{Input, InputConfig, Pull};
+    use esp_hal::gpio::{DriveMode, Flex, InputConfig, OutputConfig, Pull};
     use esp_hal::timer::timg::TimerGroup;
 
     /// An async test runs on esp-rtos's executor, and a timer from esp-rtos's
@@ -101,13 +101,23 @@ mod tests {
     }
 
     #[test]
-    fn boot_button_gpio9_is_high_when_released() {
+    fn boot_button_gpio9_is_active_low() {
         let p = esp_hal::init(esp_hal::Config::default());
-        let button = Input::new(p.GPIO9, InputConfig::default().with_pull(Pull::Up));
-
-        assert!(
-            button.is_high(),
-            "GPIO9 should read high while the active-low BOOT button is released"
+        let mut button = Flex::new(p.GPIO9);
+        button.apply_input_config(&InputConfig::default().with_pull(Pull::Up));
+        button.apply_output_config(
+            &OutputConfig::default()
+                .with_drive_mode(DriveMode::OpenDrain)
+                .with_pull(Pull::Up),
         );
+        button.set_input_enable(true);
+        assert!(button.is_high(), "released BOOT button should read high");
+
+        button.set_low();
+        button.set_output_enable(true);
+        assert!(button.is_low(), "pressed BOOT button should read low");
+
+        button.set_output_enable(false);
+        assert!(button.is_high(), "released BOOT button should return high");
     }
 }
