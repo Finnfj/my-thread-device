@@ -2,7 +2,7 @@
 
 This repository builds self-built, personal smart-home **Devices** that speak Matter over Thread, in no_std Rust. The words used here are defined in [GLOSSARY.md](../GLOSSARY.md); the reasons behind each choice are in [docs/adr/](adr/).
 
-> **Status (2026-12):** the workspace has the Platform, the `identity/` and `application-state/` pure-logic crates, one Firmware (the WS2812 On/Off Light), and host commands in `xtask/`. Commissioning State, Network State, and Application State persist in `matter-kv`, stamped with the Firmware ID. Application State slots are allocated per endpoint by the Platform; unchanged blobs are not rewritten. The Factory Reset gesture is not implemented yet.
+> **Status (2026-12):** the workspace has the Platform, the `identity/`, `application-state/` and `reset-gesture/` pure-logic crates, one Firmware (the WS2812 On/Off Light), and host commands in `xtask/`. Commissioning State, Network State, and Application State persist in `matter-kv`, stamped with the Firmware ID. Application State slots are allocated per endpoint by the Platform; unchanged blobs are not rewritten. Holding BOOT (GPIO9) for 10 seconds while running triggers the Factory Reset gesture; the Firmware blinks before the Platform wipes state and reboots.
 
 ## Layers
 
@@ -48,7 +48,7 @@ stateDiagram-v2
 
 ## Identity and Commissioning
 
-Device Identity is never stored. The Setup Passcode and Discriminator are derived from the factory MAC and the Build Secret; the Thread EUI-64 is derived from the factory MAC and eFuse `MAC_EXT`, without the Build Secret, so a Device's Pairing Code never changes and a label printed once stays valid. Devices use Matter test attestation permanently. An uncommissioned Always-On Device advertises over BLE until it is commissioned, with no 15-minute window, and after Decommissioning the Platform clears Network State and reboots back into that state. ([ADR 0003](adr/0003-test-attestation-with-per-device-passcode.md), [ADR 0007](adr/0007-device-identity-derived-from-mac-and-build-secret.md), [ADR 0010](adr/0010-commissioning-window-open-until-commissioned.md))
+Device Identity is never stored. The Setup Passcode and Discriminator are derived from the factory MAC and the Build Secret; the Thread EUI-64 is derived from the factory MAC and eFuse `MAC_EXT`, without the Build Secret, so a Device's Pairing Code never changes and a label printed once stays valid. Devices use Matter test attestation permanently. An uncommissioned Always-On Device advertises over BLE until it is commissioned; the Platform reopens the commissioning window after Matter's 15-minute timeout. After Decommissioning, the Platform clears Commissioning State and Network State, keeps Application State, and reboots. ([ADR 0003](adr/0003-test-attestation-with-per-device-passcode.md), [ADR 0007](adr/0007-device-identity-derived-from-mac-and-build-secret.md), [ADR 0010](adr/0010-commissioning-window-open-until-commissioned.md))
 
 ## Persisted State on flash
 

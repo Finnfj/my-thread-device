@@ -8,11 +8,11 @@
 //! #[esp_rtos::main]
 //! async fn main(_s: Spawner) {
 //!     let p = platform::init();
-//!     let mut platform = Platform::start(FIRMWARE_ID, PlatformPeripherals { /* radio, RNG, timers, flash */ });
+//!     let platform = Platform::start(FIRMWARE_ID, PlatformPeripherals { /* radio, RNG, timers, GPIO9, flash */ });
 //!     // ... set up the Firmware's own hardware from the remaining peripherals ...
 //!     // The Firmware's own endpoints only; the Platform serves Endpoint 0.
 //!     let handler = /* rs-matter handler chain, using platform.dataver() */;
-//!     platform.run(NODE, handler, hardware_future).await.unwrap();
+//!     platform.run(NODE, handler, hardware_future, || async {}).await.unwrap();
 //! }
 //! ```
 //!
@@ -52,13 +52,16 @@ mod build_secret {
 
 use core::future::Future;
 use core::pin::pin;
+use core::sync::atomic::{AtomicBool, Ordering};
 
 use application_state::{ApplicationStateStore, BlobStore};
 use embassy_futures::select::{Either, select};
+use embassy_time::{Duration, Instant, Timer};
 use esp_alloc::heap_allocator;
 use esp_hal::clock::CpuClock;
 use esp_hal::efuse;
-use esp_hal::peripherals::{ADC1, BT, FLASH, IEEE802154, Peripherals, RNG, TIMG0};
+use esp_hal::gpio::{Input, InputConfig, Pull};
+use esp_hal::peripherals::{ADC1, BT, FLASH, GPIO9, IEEE802154, Peripherals, RNG, TIMG0};
 use esp_hal::ram;
 use esp_hal::rng::{Trng, TrngSource};
 use esp_hal::timer::timg::TimerGroup;
@@ -66,16 +69,20 @@ use identity::derive_device_identity;
 use log::info;
 use rs_matter_embassy::matter::crypto::{Crypto, default_crypto};
 use rs_matter_embassy::matter::dm::clusters::basic_info::BasicInfoConfig;
+use rs_matter_embassy::matter::dm::clusters::gen_comm::{CommPolicy, RegulatoryLocationTypeEnum};
 use rs_matter_embassy::matter::dm::devices::test::{DAC_PRIVKEY, TEST_DEV_ATT, TEST_DEV_DET};
 use rs_matter_embassy::matter::dm::endpoints::ROOT_ENDPOINT_ID;
 use rs_matter_embassy::matter::dm::{Async, AsyncHandler, ChainedHandler, Dataver, Endpoint, Node};
 use rs_matter_embassy::matter::error::Error;
-use rs_matter_embassy::matter::persist::{KvBlobStore, PersistError, PersistErrorCode};
+use rs_matter_embassy::matter::persist::{
+    KvBlobStore, KvBlobStoreAccess, PersistError, PersistErrorCode,
+};
+use rs_matter_embassy::matter::sc::pase::MAX_COMM_WINDOW_TIMEOUT_SECS;
 use rs_matter_embassy::matter::utils::init::InitMaybeUninit;
 use rs_matter_embassy::matter::{BasicCommData, root_endpoint};
 use rs_matter_embassy::rand::reseeding_csprng;
-use rs_matter_embassy::stack::MatterStack;
 use rs_matter_embassy::stack::wireless::BTP_BUMP_SIZE;
+use rs_matter_embassy::stack::{MatterStack, Options};
 use rs_matter_embassy::sw_diag::EmbassySwDiag;
 use rs_matter_embassy::sw_diag::esp::{EspHeap, MAIN_STACK};
 use rs_matter_embassy::wireless::esp::EspThreadRadio;
@@ -152,6 +159,79 @@ const TEST_BASIC_INFO: BasicInfoConfig = BasicInfoConfig {
 /// the main stack, which the executor and the interrupts run on.
 static SW_DIAG: EmbassySwDiag<'static, EspHeap> = EmbassySwDiag::new(EspHeap, &[&MAIN_STACK]);
 
+#[derive(Clone, Copy)]
+enum RunEvent {
+    FactoryReset,
+    Decommission,
+}
+
+#[derive(Default)]
+struct PlatformCommPolicy {
+    fabric_removal_pending: AtomicBool,
+}
+
+impl CommPolicy for PlatformCommPolicy {
+    fn concurrent_connection_supported(&self) -> bool {
+        false
+    }
+
+    fn failsafe_expiry_len_secs(&self) -> u16 {
+        120
+    }
+
+    fn failsafe_max_cml_secs(&self) -> u16 {
+        MAX_COMM_WINDOW_TIMEOUT_SECS
+    }
+
+    fn location_cap(&self) -> RegulatoryLocationTypeEnum {
+        RegulatoryLocationTypeEnum::IndoorOutdoor
+    }
+
+    fn open_comm_window_on_last_fabric(&self) -> bool {
+        self.fabric_removal_pending.store(true, Ordering::Release);
+        false
+    }
+}
+
+async fn watch_boot_button<F, Fut>(button: Input<'static>, reset_feedback: F)
+where
+    F: FnOnce() -> Fut,
+    Fut: Future<Output = ()>,
+{
+    let mut detector = reset_gesture::BootHoldDetector::new();
+    loop {
+        let now_ms = Instant::now().as_millis();
+        if detector.update(now_ms, button.is_low()) {
+            reset_feedback().await;
+            return;
+        }
+        Timer::after(Duration::from_millis(20)).await;
+    }
+}
+
+async fn watch_lifecycle<C: Crypto>(
+    stack: &'static Stack,
+    crypto: &C,
+    policy: &PlatformCommPolicy,
+) -> Result<RunEvent, Error> {
+    loop {
+        Timer::after(Duration::from_secs(1)).await;
+
+        if policy.fabric_removal_pending.swap(false, Ordering::AcqRel)
+            && !stack.matter().has_fabrics()
+        {
+            return Ok(RunEvent::Decommission);
+        }
+
+        if !stack.matter().has_fabrics() && !stack.matter().comm_window_state().is_open() {
+            info!("Commissioning window expired; reopening it.");
+            stack
+                .matter()
+                .open_basic_comm_window(MAX_COMM_WINDOW_TIMEOUT_SECS, crypto, &())?;
+        }
+    }
+}
+
 /// Helper to place a value into a StaticCell — borrowed from the
 /// rs-matter-embassy examples.
 macro_rules! mk_static {
@@ -207,14 +287,15 @@ pub fn init() -> Peripherals {
 }
 
 /// The peripherals the Platform takes for itself: the radio, the random
-/// number source, the scheduler's timer and the flash that holds Persisted
-/// State.
+/// number source, the scheduler's timer, GPIO9's active-low BOOT button and
+/// the flash that holds Persisted State.
 pub struct PlatformPeripherals {
     pub rng: RNG<'static>,
     pub adc1: ADC1<'static>,
     pub timg0: TIMG0<'static>,
     pub ieee802154: IEEE802154<'static>,
     pub bt: BT<'static>,
+    pub boot_button: GPIO9<'static>,
     pub flash: FLASH<'static>,
 }
 
@@ -225,6 +306,7 @@ pub struct Platform {
     trng: Trng,
     ieee802154: IEEE802154<'static>,
     bt: BT<'static>,
+    boot_button: GPIO9<'static>,
     stack: &'static Stack,
     store: persist::Store,
     ieee_eui64: [u8; 8],
@@ -280,6 +362,7 @@ impl Platform {
             trng,
             ieee802154: p.ieee802154,
             bt: p.bt,
+            boot_button: p.boot_button,
             stack,
             store: persist::open(p.flash, firmware_id),
             ieee_eui64: device_identity.thread_eui64,
@@ -293,24 +376,34 @@ impl Platform {
     }
 
     /// Run the Device: the Matter stack serving `node` through `handler`,
-    /// alongside the Firmware's own `hardware` future.
+    /// alongside the Firmware's own `hardware` future and reset feedback hook.
     ///
     /// `handler` serves the Firmware's own endpoints. The Platform puts the
     /// Endpoint 0 system clusters in front of it; the stack adds the Thread
     /// network ones itself.
     ///
     /// Returns only if the Matter stack fails. If `hardware` finishes, the
-    /// Matter stack keeps running on its own.
-    pub async fn run<H, F>(self, node: Node<'static>, handler: H, hardware: F) -> Result<(), Error>
+    /// Matter stack keeps running on its own. Holding BOOT for ten seconds
+    /// runs `reset_feedback`, then Factory Resets and reboots the Device.
+    pub async fn run<H, F, Reset, ResetFuture>(
+        self,
+        node: Node<'static>,
+        handler: H,
+        hardware: F,
+        reset_feedback: Reset,
+    ) -> Result<(), Error>
     where
         H: AsyncHandler,
         F: Future<Output = ()>,
+        Reset: FnOnce() -> ResetFuture,
+        ResetFuture: Future<Output = ()>,
     {
         let Self {
             _trng_source,
             trng,
             ieee802154,
             bt,
+            boot_button,
             stack,
             mut store,
             ieee_eui64,
@@ -346,6 +439,7 @@ impl Platform {
             .kv(MatterStoreIfChanged(ApplicationStateStore::new(
                 MatterStore(store),
             )));
+        let policy = PlatformCommPolicy::default();
 
         if stack.matter().has_fabrics() {
             info!("Booting Matter stack with the stored Commissioning State.");
@@ -369,13 +463,47 @@ impl Platform {
             &crypto,
             (node, handler),
             &kv,
-            (),
+            Options::new().comm_policy(&policy),
         ));
+        let button = Input::new(boot_button, InputConfig::default().with_pull(Pull::Up));
+        let mut reset = pin!(watch_boot_button(button, reset_feedback));
+        let mut lifecycle = pin!(watch_lifecycle(stack, &crypto, &policy));
         let mut hardware = pin!(hardware);
+        let mut control = pin!(async {
+            let mut hardware_finished = false;
+            loop {
+                if hardware_finished {
+                    return match select(&mut reset, &mut lifecycle).await {
+                        Either::First(()) => Ok(RunEvent::FactoryReset),
+                        Either::Second(result) => result,
+                    };
+                }
 
-        match select(&mut matter, &mut hardware).await {
+                match select(&mut hardware, select(&mut reset, &mut lifecycle)).await {
+                    Either::First(()) => hardware_finished = true,
+                    Either::Second(Either::First(())) => return Ok(RunEvent::FactoryReset),
+                    Either::Second(Either::Second(result)) => return result,
+                }
+            }
+        });
+
+        match select(&mut matter, &mut control).await {
             Either::First(result) => result,
-            Either::Second(()) => matter.await,
+            Either::Second(Ok(RunEvent::FactoryReset)) => {
+                info!("Factory Reset gesture accepted.");
+                kv.access(|store, buf| {
+                    persist::request_reset(store, buf, persist::ResetRequest::FactoryReset)
+                })?;
+                esp_hal::system::software_reset();
+            }
+            Either::Second(Ok(RunEvent::Decommission)) => {
+                info!("Last fabric removed; Decommissioning and rebooting.");
+                kv.access(|store, buf| {
+                    persist::request_reset(store, buf, persist::ResetRequest::Decommission)
+                })?;
+                esp_hal::system::software_reset();
+            }
+            Either::Second(Err(error)) => Err(error),
         }
     }
 }

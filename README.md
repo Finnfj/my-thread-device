@@ -22,11 +22,22 @@ pairing code printed to the serial monitor in your Matter controller app. After
 commissioning finishes, BLE stops and the device joins the Thread network through
 your Thread Border Router. All subsequent Matter traffic runs over Thread.
 
+To Factory Reset a running Device, hold its active-low BOOT button (GPIO9) for
+10 seconds. The light blinks, then the Platform wipes Persisted State and
+reboots; the stable Device Identity is unchanged. Release the button sooner to
+cancel. A button already held during startup is ignored until it is released
+and pressed again.
+
 The Device keeps its Commissioning and its Thread network in the `matter-kv`
 flash partition ([platform/src/persist.rs](platform/src/persist.rs)), so after a
 reboot or a reflash it rejoins on its own; no new Commissioning is needed. The
 light comes back on or off as it was, a few seconds after the last switch, as
 rs-matter's On/Off cluster stores its state there too.
+
+Removing the last fabric in the controller decommissions the Device: it reboots
+without its Commissioning or Thread network, while retaining Application State
+such as the light's `StartUpOnOff` setting. An uncommissioned Device keeps its
+BLE commissioning window open, renewing it after Matter's 15-minute timeout.
 
 ---
 
@@ -176,9 +187,7 @@ an update bumped the format, the Device Factory Resets and has to be
 commissioned again (ADR 0009). The serial log says so.
 
 Erase `matter-kv` once on a Board that was last flashed without this
-partition table, because the old app image sat where `matter-kv` is now. The
-same flag also brings a Device back to uncommissioned until the Factory Reset
-gesture exists:
+partition table, because the old app image sat where `matter-kv` is now:
 
 ```powershell
 cargo run -- --erase-parts matter-kv
@@ -240,7 +249,7 @@ See the comment there before changing it, and rebuild after a change.
 ## On-device tests
 
 Hardware-dependent Platform checks (flash persistence, eFuse identity reads,
-and later the Factory Reset gesture) use a dedicated **Test Board** (ADR 0011)
+and BOOT button GPIO handling) use a dedicated **Test Board** (ADR 0011)
 with [embedded-test](https://github.com/probe-rs/embedded-test) and
 [probe-rs](https://probe.rs/) over the Board's own USB-Serial-JTAG; no
 external probe is needed. The tests are the Platform's unit tests, in
@@ -349,8 +358,6 @@ the root build and flash the On/Off Light.
 
 ## Known limitations / next steps
 
-- **No Factory Reset gesture** — to make a Device uncommissioned again, erase
-  `matter-kv` with `cargo run -- --erase-parts matter-kv` (see Flashing).
 - **Test attestation** — the firmware uses development DAC/PAI certificates
   (`TEST_DEV_ATT`). It cannot be certified and controllers will warn about it.
 - **No color control** — the WS2812B is driven as a simple on/off light (warm

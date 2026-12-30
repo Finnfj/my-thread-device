@@ -21,5 +21,6 @@ esp-bootloader-esp-idf = { workspace = true }
 esp-backtrace          = { workspace = true, features = ["panic-handler"] }
 embassy-executor       = { workspace = true }
 embassy-sync           = { workspace = true }
+embassy-time           = { workspace = true }
 rs-matter-embassy      = { workspace = true }
 log                    = { workspace = true }

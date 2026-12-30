@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members  = ["platform", "persist-stamp", "identity", "application-state", "firmware/on-off-light"]
+members  = ["platform", "persist-stamp", "identity", "application-state", "reset-gesture", "firmware/on-off-light"]
 # The host-side dev tool: its own workspace, so that `--workspace` builds for
 # the ESP32-C6 never try to compile it (`cargo xtask`, see .cargo/config.toml).
 exclude  = ["xtask"]
@@ -19,6 +19,7 @@ identity      = { path = "identity" }
 platform      = { path = "platform" }
 persist-stamp = { path = "persist-stamp" }
 application-state = { path = "application-state" }
+reset-gesture = { path = "reset-gesture" }
 sha2          = { version = "=0.11.1", default-features = false }
 
 # ESP-HAL — log-04 instead of defmt

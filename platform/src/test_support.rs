@@ -84,6 +84,7 @@ impl Log for SemihostingLogger {
 #[embedded_test::tests(default_timeout = 10, executor = esp_rtos::embassy::Executor::new())]
 mod tests {
     use embassy_time::{Duration, Instant, Timer};
+    use esp_hal::gpio::{Input, InputConfig, Pull};
     use esp_hal::timer::timg::TimerGroup;
 
     /// An async test runs on esp-rtos's executor, and a timer from esp-rtos's
@@ -97,5 +98,16 @@ mod tests {
         let start = Instant::now();
         Timer::after(Duration::from_millis(100)).await;
         assert!(start.elapsed() >= Duration::from_millis(100));
+    }
+
+    #[test]
+    fn boot_button_gpio9_is_high_when_released() {
+        let p = esp_hal::init(esp_hal::Config::default());
+        let button = Input::new(p.GPIO9, InputConfig::default().with_pull(Pull::Up));
+
+        assert!(
+            button.is_high(),
+            "GPIO9 should read high while the active-low BOOT button is released"
+        );
     }
 }

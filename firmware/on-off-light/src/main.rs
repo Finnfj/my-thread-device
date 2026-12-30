@@ -10,6 +10,7 @@
 use embassy_executor::Spawner;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
+use embassy_time::Timer;
 // The panic handler: prints the panic and a backtrace to the serial log.
 use esp_backtrace as _;
 use esp_hal::gpio::Level;
@@ -141,6 +142,7 @@ async fn main(_s: Spawner) {
             timg0: peripherals.TIMG0,
             ieee802154: peripherals.IEEE802154,
             bt: peripherals.BT,
+            boot_button: peripherals.GPIO9,
             flash: peripherals.FLASH,
         },
     );
@@ -198,5 +200,17 @@ async fn main(_s: Spawner) {
         }
     };
 
-    platform.run(NODE, handler, led_driver).await.unwrap();
+    let reset_feedback = || async {
+        for _ in 0..3 {
+            LED_SIGNAL.signal(true);
+            Timer::after_millis(200).await;
+            LED_SIGNAL.signal(false);
+            Timer::after_millis(200).await;
+        }
+    };
+
+    platform
+        .run(NODE, handler, led_driver, reset_feedback)
+        .await
+        .unwrap();
 }

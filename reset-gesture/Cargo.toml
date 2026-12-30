@@ -1,0 +1,8 @@
+[package]
+name                   = "reset-gesture"
+description            = "Host-testable BOOT hold-duration state machine."
+edition.workspace      = true
+rust-version.workspace = true
+version.workspace      = true
+license.workspace      = true
+publish                = false

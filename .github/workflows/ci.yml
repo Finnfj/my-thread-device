@@ -90,6 +90,8 @@ jobs:
           cargo test --package persist-stamp --locked --target host-tuple
           cargo clippy --package application-state --tests --locked --target host-tuple -- -D warnings
           cargo test --package application-state --locked --target host-tuple
+          cargo clippy --package reset-gesture --tests --locked --target host-tuple -- -D warnings
+          cargo test --package reset-gesture --locked --target host-tuple
 
       - name: xtask (clippy, host tests)
         run: |

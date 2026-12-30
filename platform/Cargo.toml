@@ -14,6 +14,7 @@ harness = false
 
 [dependencies]
 application-state       = { workspace = true }
+reset-gesture           = { workspace = true }
 identity               = { workspace = true }
 esp-hal                = { workspace = true }
 esp-rtos               = { workspace = true }
@@ -25,6 +26,7 @@ persist-stamp          = { workspace = true }
 esp-bootloader-esp-idf = { workspace = true }
 esp-metadata-generated = { workspace = true }
 embassy-futures        = { workspace = true }
+embassy-time           = { workspace = true }
 embassy-embedded-hal   = { workspace = true }
 rs-matter-embassy      = { workspace = true }
 # Only to select the chip on it, see the workspace manifest.
@@ -41,4 +43,3 @@ embedded-test    = { workspace = true }
 # embedded-test's task macro names `embassy_executor` from this crate.
 embassy-executor = { workspace = true }
 semihosting      = { workspace = true }
-embassy-time     = { workspace = true }

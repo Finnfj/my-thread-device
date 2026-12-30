@@ -14,7 +14,8 @@
 //! - `0x1000..0x1100`: rs-matter-embassy, which stores the persisted subset of
 //!   the OpenThread settings (the active dataset, network and parent info, the
 //!   SRP key) as one blob at `0x1000` (checked in rs-matter-embassy @37466c1).
-//! - `0x1100..0x1200`: the Platform's own, [`PLATFORM_KEYS`].
+//! - `0x1100..0x1200`: the Platform's own, [`PLATFORM_KEYS`], including the
+//!   Firmware/format stamp and any pending lifecycle reset request.
 //! - `0x1200..0x1300`: the Firmware's Application State, allocated to
 //!   endpoint-scoped slots by [`ApplicationState`](crate::ApplicationState).
 //!
@@ -39,7 +40,9 @@ use esp_hal::flash::Config as FlashConfig;
 use esp_hal::peripherals::FLASH;
 use log::{info, warn};
 use persist_stamp::{Stamp, Verdict};
-use rs_matter_embassy::matter::persist::{KV_BUF_SIZE, KvBlobStore, VENDOR_KEYS_START};
+use rs_matter_embassy::matter::persist::{
+    KV_BUF_SIZE, KvBlobStore, PersistError, VENDOR_KEYS_START,
+};
 use rs_matter_embassy::persist::SeqMapKvBlobStore;
 use static_cell::StaticCell;
 
@@ -72,6 +75,14 @@ const _: () = assert!(PLATFORM_KEYS.start >= VENDOR_KEYS_START + 0x100);
 /// The key of the stamp: which Firmware wrote the Persisted State, in which
 /// format.
 const STAMP_KEY: u16 = PLATFORM_KEYS.start;
+const RESET_REQUEST_KEY: u16 = PLATFORM_KEYS.start + 1;
+const _: () = assert!(RESET_REQUEST_KEY < PLATFORM_KEYS.end);
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ResetRequest {
+    FactoryReset = 1,
+    Decommission = 2,
+}
 
 /// The store holding all Persisted State.
 pub(crate) type Store = SeqMapKvBlobStore<BlockingAsync<FlashRegion<'static, 'static>>>;
@@ -118,11 +129,26 @@ fn open_on(
     let current = Stamp::new(firmware_id, FORMAT_VERSION);
     let mut buf = [0u8; KV_BUF_SIZE];
 
-    // Read the stamp through a borrowed view, so it remains ours to erase.
+    // Read the stamp and any pending reset through a borrowed view, so the
+    // partition remains ours to erase.
     let verdict = {
         let mut store =
             SeqMapKvBlobStore::new(BlockingAsync::new(Borrowed(&mut region)), range.clone());
-        match store.load(STAMP_KEY, &mut buf) {
+        let reset_request = match store.load(RESET_REQUEST_KEY, &mut buf) {
+            Ok(Some([1])) => Some(ResetRequest::FactoryReset),
+            Ok(Some([2])) => Some(ResetRequest::Decommission),
+            Ok(Some(_)) => {
+                warn!("Unrecognized reset request: Factory Reset.");
+                Some(ResetRequest::FactoryReset)
+            }
+            Ok(None) => None,
+            Err(error) => {
+                warn!("Cannot read reset request ({error:?}): Factory Reset.");
+                Some(ResetRequest::FactoryReset)
+            }
+        };
+        let stored_stamp = store.load(STAMP_KEY, &mut buf);
+        let stamp_verdict = match stored_stamp {
             Ok(stored) => {
                 let verdict = persist_stamp::check(stored, &current);
                 log_verdict(verdict, stored, &current);
@@ -133,6 +159,20 @@ fn open_on(
                 warn!("Cannot read the Persisted State stamp ({e:?}): Factory Reset.");
                 Verdict::Mismatch
             }
+        };
+
+        if reset_request == Some(ResetRequest::Decommission) && stamp_verdict != Verdict::Mismatch {
+            clear_decommissioned_state(&mut store, &mut buf);
+        }
+
+        if reset_request == Some(ResetRequest::FactoryReset) {
+            info!("Factory Reset requested.");
+        }
+
+        if reset_request == Some(ResetRequest::FactoryReset) || stamp_verdict == Verdict::Mismatch {
+            Verdict::Mismatch
+        } else {
+            stamp_verdict
         }
     };
 
@@ -151,6 +191,28 @@ fn open_on(
             .expect("storing the Persisted State stamp failed");
     }
     (store, verdict)
+}
+
+/// Mark a reset to be completed at the next boot, before Matter loads state.
+pub(crate) fn request_reset<S: KvBlobStore + ?Sized>(
+    store: &mut S,
+    buf: &mut [u8],
+    request: ResetRequest,
+) -> Result<(), PersistError> {
+    store.store(RESET_REQUEST_KEY, &[request as u8], buf)
+}
+
+/// Decommissioning clears Commissioning State and Network State, but keeps
+/// the Platform stamp and Firmware-owned Application State.
+fn clear_decommissioned_state<S: KvBlobStore + ?Sized>(store: &mut S, buf: &mut [u8]) {
+    for key in 0..PLATFORM_KEYS.start {
+        store
+            .remove(key, buf)
+            .expect("Decommissioning: clearing Commissioning State and Network State failed");
+    }
+    store
+        .remove(RESET_REQUEST_KEY, buf)
+        .expect("Decommissioning: removing the reset request failed");
 }
 
 /// Say on the serial log what the stamp check found.
@@ -252,11 +314,13 @@ impl MultiwriteNorFlash for Borrowed<'_> {}
 mod tests {
     use esp_hal::peripherals::Peripherals;
     use persist_stamp::{Stamp, Verdict};
-    use rs_matter_embassy::matter::persist::{KV_BUF_SIZE, KvBlobStore};
+    use rs_matter_embassy::matter::persist::{KV_BUF_SIZE, KvBlobStore, VENDOR_KEYS_START};
 
     /// A key rs-matter does not use, so it can't be mistaken for Matter data.
     const KEY: u16 = 0xfe00;
     const VALUE: &[u8] = b"stored before the reset";
+    const COMMISSIONING_KEY: u16 = 0x0001;
+    const APPLICATION_KEY: u16 = 0x1200;
     /// The Firmware the tests boot as.
     const FIRMWARE_ID: &str = "platform-tests";
     /// Another Firmware, whose Persisted State must not survive a boot as
@@ -360,6 +424,87 @@ mod tests {
             Ok(Some(stamp)) if stamp == expected => Ok(()),
             Ok(_) => Err("matter-kv is not stamped as this Firmware's after the Factory Reset"),
             Err(_) => Err("loading the stamp failed"),
+        }
+    }
+
+    /// Before the reset: persist a value and request a Factory Reset.
+    #[test]
+    fn factory_reset_request_1_mark(p: Peripherals) {
+        let (mut region, partition) = super::partition_region(p.FLASH);
+        region
+            .erase(0, partition.len())
+            .expect("erasing matter-kv failed");
+        let (mut store, _) = super::open_on(region, partition, FIRMWARE_ID);
+        let mut buf = [0u8; KV_BUF_SIZE];
+        store.store(KEY, VALUE, &mut buf).expect("store failed");
+        super::request_reset(&mut store, &mut buf, super::ResetRequest::FactoryReset)
+            .expect("storing the Factory Reset request failed");
+    }
+
+    /// After the reset: Factory Reset erases every key before Matter starts.
+    #[test]
+    fn factory_reset_request_2_wipes(p: Peripherals) -> Result<(), &'static str> {
+        let (region, partition) = super::partition_region(p.FLASH);
+        let (mut store, verdict) = super::open_on(region, partition, FIRMWARE_ID);
+        if verdict != Verdict::Mismatch {
+            return Err("the Factory Reset request did not erase matter-kv");
+        }
+        let mut buf = [0u8; KV_BUF_SIZE];
+        if store
+            .load(KEY, &mut buf)
+            .map_err(|_| "load failed")?
+            .is_some()
+        {
+            return Err("the stored value survived the Factory Reset");
+        }
+        Ok(())
+    }
+
+    /// Before the reset: persist Commissioning, Network and Application State,
+    /// then request Decommissioning.
+    #[test]
+    fn decommission_request_1_mark(p: Peripherals) {
+        let (mut region, partition) = super::partition_region(p.FLASH);
+        region
+            .erase(0, partition.len())
+            .expect("erasing matter-kv failed");
+        let (mut store, _) = super::open_on(region, partition, FIRMWARE_ID);
+        let mut buf = [0u8; KV_BUF_SIZE];
+        store
+            .store(COMMISSIONING_KEY, b"commissioning", &mut buf)
+            .expect("storing Commissioning State failed");
+        store
+            .store(VENDOR_KEYS_START, b"network", &mut buf)
+            .expect("storing Network State failed");
+        store
+            .store(APPLICATION_KEY, b"application", &mut buf)
+            .expect("storing Application State failed");
+        super::request_reset(&mut store, &mut buf, super::ResetRequest::Decommission)
+            .expect("storing the Decommissioning request failed");
+    }
+
+    /// After the reset: Commissioning and Network State are cleared while
+    /// Application State survives.
+    #[test]
+    fn decommission_request_2_keeps_application_state(p: Peripherals) -> Result<(), &'static str> {
+        let (region, partition) = super::partition_region(p.FLASH);
+        let (mut store, _) = super::open_on(region, partition, FIRMWARE_ID);
+        let mut buf = [0u8; KV_BUF_SIZE];
+        for key in [COMMISSIONING_KEY, VENDOR_KEYS_START] {
+            if store
+                .load(key, &mut buf)
+                .map_err(|_| "load failed")?
+                .is_some()
+            {
+                return Err("Commissioning or Network State survived Decommissioning");
+            }
+        }
+        match store
+            .load(APPLICATION_KEY, &mut buf)
+            .map_err(|_| "load failed")?
+        {
+            Some(value) if value == b"application" => Ok(()),
+            _ => Err("Application State did not survive Decommissioning"),
         }
     }
 }
