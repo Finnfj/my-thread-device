@@ -53,7 +53,7 @@ mod build_secret {
 use core::future::Future;
 use core::pin::pin;
 
-use application_state::{BlobStore, StoreIfChanged};
+use application_state::{ApplicationStateStore, BlobStore};
 use embassy_futures::select::{Either, select};
 use esp_alloc::heap_allocator;
 use esp_hal::clock::CpuClock;
@@ -70,7 +70,7 @@ use rs_matter_embassy::matter::dm::devices::test::{DAC_PRIVKEY, TEST_DEV_ATT, TE
 use rs_matter_embassy::matter::dm::endpoints::ROOT_ENDPOINT_ID;
 use rs_matter_embassy::matter::dm::{Async, AsyncHandler, ChainedHandler, Dataver, Endpoint, Node};
 use rs_matter_embassy::matter::error::Error;
-use rs_matter_embassy::matter::persist::{KvBlobStore, PersistError};
+use rs_matter_embassy::matter::persist::{KvBlobStore, PersistError, PersistErrorCode};
 use rs_matter_embassy::matter::utils::init::InitMaybeUninit;
 use rs_matter_embassy::matter::{BasicCommData, root_endpoint};
 use rs_matter_embassy::rand::reseeding_csprng;
@@ -98,9 +98,13 @@ impl<S: KvBlobStore> BlobStore for MatterStore<S> {
     fn remove(&mut self, key: u16, buf: &mut [u8]) -> Result<(), Self::Error> {
         self.0.remove(key, buf)
     }
+
+    fn is_buffer_too_small(error: &Self::Error) -> bool {
+        error.code() == PersistErrorCode::BufferTooSmall
+    }
 }
 
-struct MatterStoreIfChanged<S>(StoreIfChanged<MatterStore<S>>);
+struct MatterStoreIfChanged<S>(ApplicationStateStore<MatterStore<S>>);
 
 impl<S: KvBlobStore> KvBlobStore for MatterStoreIfChanged<S> {
     fn load<'a>(&mut self, key: u16, buf: &'a mut [u8]) -> Result<Option<&'a [u8]>, PersistError> {
@@ -339,9 +343,9 @@ impl Platform {
         stack.matter().transport().set_icd_fast_poll_interval(1500);
         let kv = stack
             .matter()
-            .kv(MatterStoreIfChanged(StoreIfChanged::new(MatterStore(
-                store,
-            ))));
+            .kv(MatterStoreIfChanged(ApplicationStateStore::new(
+                MatterStore(store),
+            )));
 
         if stack.matter().has_fabrics() {
             info!("Booting Matter stack with the stored Commissioning State.");

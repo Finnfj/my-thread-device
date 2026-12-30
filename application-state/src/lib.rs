@@ -4,8 +4,11 @@
 
 use core::ops::Range;
 
+/// Key range reserved by the Platform for Application State.
 pub const APPLICATION_KEYS: Range<u16> = 0x1200..0x1300;
 
+/// An opaque Application State slot, convertible only for Matter APIs that
+/// require a numeric key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ApplicationStateSlot(u16);
 
@@ -132,21 +135,26 @@ impl Default for ApplicationState {
     }
 }
 
-/// A storage interface used by [`StoreIfChanged`].
+/// A storage interface used by [`ApplicationStateStore`].
 pub trait BlobStore {
     type Error;
 
     fn load<'a>(&mut self, key: u16, buf: &'a mut [u8]) -> Result<Option<&'a [u8]>, Self::Error>;
     fn store(&mut self, key: u16, data: &[u8], buf: &mut [u8]) -> Result<(), Self::Error>;
     fn remove(&mut self, key: u16, buf: &mut [u8]) -> Result<(), Self::Error>;
+
+    /// Whether a load failure means only that `buf` could not hold the value.
+    fn is_buffer_too_small(_error: &Self::Error) -> bool {
+        false
+    }
 }
 
-/// A [`BlobStore`] adapter that skips stores whose blob is already identical.
-pub struct StoreIfChanged<S> {
+/// A [`BlobStore`] adapter that skips identical Application State writes.
+pub struct ApplicationStateStore<S> {
     inner: S,
 }
 
-impl<S> StoreIfChanged<S> {
+impl<S> ApplicationStateStore<S> {
     pub const fn new(inner: S) -> Self {
         Self { inner }
     }
@@ -156,7 +164,7 @@ impl<S> StoreIfChanged<S> {
     }
 }
 
-impl<S: BlobStore> BlobStore for StoreIfChanged<S> {
+impl<S: BlobStore> BlobStore for ApplicationStateStore<S> {
     type Error = S::Error;
 
     fn load<'a>(&mut self, key: u16, buf: &'a mut [u8]) -> Result<Option<&'a [u8]>, Self::Error> {
@@ -164,12 +172,15 @@ impl<S: BlobStore> BlobStore for StoreIfChanged<S> {
     }
 
     fn store(&mut self, key: u16, data: &[u8], buf: &mut [u8]) -> Result<(), Self::Error> {
-        if self
-            .inner
-            .load(key, buf)?
-            .is_some_and(|stored| stored == data)
-        {
-            return Ok(());
+        if !APPLICATION_KEYS.contains(&key) {
+            return self.inner.store(key, data, buf);
+        }
+
+        match self.inner.load(key, buf) {
+            Ok(Some(stored)) if stored == data => return Ok(()),
+            Ok(_) => (),
+            Err(error) if S::is_buffer_too_small(&error) => (),
+            Err(error) => return Err(error),
         }
 
         self.inner.store(key, data, buf)
@@ -252,54 +263,105 @@ mod tests {
     }
 
     #[test]
-    fn storing_an_unchanged_blob_does_not_reach_the_store() {
-        let mut store = StoreIfChanged::new(MemoryStore {
-            key: 7,
+    fn storing_an_unchanged_application_blob_does_not_reach_the_store() {
+        let mut store = ApplicationStateStore::new(MemoryStore {
+            key: APPLICATION_KEYS.start,
             value: Some([1, 2]),
             writes: 0,
+            loads: 0,
         });
         let mut buf = [0; 2];
 
-        store.store(7, &[1, 2], &mut buf).unwrap();
+        store
+            .store(APPLICATION_KEYS.start, &[1, 2], &mut buf)
+            .unwrap();
         let store = store.into_inner();
 
         assert_eq!(store.writes, 0);
     }
 
     #[test]
-    fn storing_a_changed_blob_reaches_the_store() {
-        let mut store = StoreIfChanged::new(MemoryStore {
-            key: 7,
+    fn storing_a_changed_application_blob_reaches_the_store() {
+        let mut store = ApplicationStateStore::new(MemoryStore {
+            key: APPLICATION_KEYS.start,
             value: Some([1, 2]),
             writes: 0,
+            loads: 0,
         });
         let mut buf = [0; 2];
 
-        store.store(7, &[2, 1], &mut buf).unwrap();
+        store
+            .store(APPLICATION_KEYS.start, &[2, 1], &mut buf)
+            .unwrap();
         let store = store.into_inner();
 
         assert_eq!(store.writes, 1);
         assert_eq!(store.value, Some([2, 1]));
     }
 
+    #[test]
+    fn storing_a_matter_blob_does_not_read_it_for_comparison() {
+        let mut store = ApplicationStateStore::new(MemoryStore {
+            key: 7,
+            value: Some([1, 2]),
+            writes: 0,
+            loads: 0,
+        });
+        let mut buf = [0; 2];
+
+        store.store(7, &[2, 1], &mut buf).unwrap();
+        let store = store.into_inner();
+
+        assert_eq!(store.loads, 0);
+        assert_eq!(store.writes, 1);
+    }
+
+    #[test]
+    fn too_small_comparison_buffer_does_not_block_an_application_write() {
+        let mut store = ApplicationStateStore::new(MemoryStore {
+            key: APPLICATION_KEYS.start,
+            value: Some([1, 2]),
+            writes: 0,
+            loads: 0,
+        });
+        let mut buf = [0; 1];
+
+        store
+            .store(APPLICATION_KEYS.start, &[2, 1], &mut buf)
+            .unwrap();
+        let store = store.into_inner();
+
+        assert_eq!(store.writes, 1);
+    }
+
     struct MemoryStore {
         key: u16,
         value: Option<[u8; 2]>,
         writes: usize,
+        loads: usize,
+    }
+
+    #[derive(Debug, PartialEq, Eq)]
+    enum MemoryError {
+        BufferTooSmall,
     }
 
     impl BlobStore for MemoryStore {
-        type Error = ();
+        type Error = MemoryError;
 
         fn load<'a>(
             &mut self,
             key: u16,
             buf: &'a mut [u8],
         ) -> Result<Option<&'a [u8]>, Self::Error> {
+            self.loads += 1;
             if self.key != key {
                 return Ok(None);
             }
             if let Some(value) = self.value {
+                if buf.len() < value.len() {
+                    return Err(MemoryError::BufferTooSmall);
+                }
                 buf[..value.len()].copy_from_slice(&value);
                 Ok(Some(&buf[..value.len()]))
             } else {
@@ -320,6 +382,10 @@ mod tests {
                 self.value = None;
             }
             Ok(())
+        }
+
+        fn is_buffer_too_small(error: &Self::Error) -> bool {
+            *error == MemoryError::BufferTooSmall
         }
     }
 }
