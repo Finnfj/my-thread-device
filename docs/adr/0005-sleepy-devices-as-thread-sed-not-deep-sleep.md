@@ -18,6 +18,6 @@ Amended on 2026-11-14 after [the battery sensor research](../research/battery-se
   Sleepy Devices remain a goal until the Platform wires these capabilities together and validates them on hardware.
 - Persistence does not depend on this and goes first.
 - A future Sleepy Device Firmware must account for peripheral activity during idle: esp-hal's UART receiver holds a wake lock, RMT requests its source clock, and an active RMT transfer holds a CPU-frequency lock (checked in esp-hal 1.3.0). The chip-specific sleep capabilities are generated in esp-metadata-generated 0.7.0. Such Firmware must suspend or drop peripherals as their drivers require.
-- The deep-sleep variant needs OpenThread's settings persisted, which rs-matter-embassy now does (see ADR-0006). It also needs rs-matter's `case-resumption` and `persistent-subscriptions` features turned on.
+- The deep-sleep variant needs OpenThread's settings persisted, which rs-matter-embassy now does (see ADR-0006). It also needs rs-matter's `case-resumption` feature turned on; `persistent-subscriptions` already is (see ADR-0006).
 - Only GPIO0–7 can wake the ESP32-C6 from deep sleep, and only on a level, not an edge. A deep-sleeping sensor's wake pin must be one of those and be re-armed to the opposite level before each sleep. The BOOT button (GPIO9) cannot wake it.
 - ADR-0010 keeps the commissioning window open until the Device is commissioned, which means advertising over BLE indefinitely on battery. Sleepy Devices need a bounded window or a button trigger. That is not decided yet.

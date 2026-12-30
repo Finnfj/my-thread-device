@@ -94,10 +94,14 @@ type Stack = MatterStack<'static, BUMP_SIZE, EmbassyThreadNetwork>;
 
 /// Device basic info — the SAI field is required by the Thread SRP registration.
 ///
+/// SAI and SII are connectedhomeip's Thread defaults (2000 ms): controllers
+/// then wait long enough for a Thread round trip before re-sending to us.
+///
 /// Test attestation (test vendor ID, DAC/PAI) is permanent for these personal
 /// Devices (ADR 0003).
 const TEST_BASIC_INFO: BasicInfoConfig = BasicInfoConfig {
-    sai: Some(500),
+    sai: Some(2000),
+    sii: Some(2000),
     ..TEST_DEV_DET
 };
 
@@ -286,6 +290,14 @@ impl Platform {
         // Loads Commissioning State (fabrics, basic info) here; `run` loads
         // Network State (the Thread dataset) through `kv`.
         stack.startup(&crypto, &mut store).await?;
+        // MRP sender boost: rs-matter re-sends after the peer's SAI (300 ms for
+        // a Wi-Fi/Ethernet controller), which is under one Thread round trip
+        // through the border router, so the re-sends flood the link. Like
+        // connectedhomeip's `CHIP_CONFIG_MRP_RETRY_INTERVAL_SENDER_BOOST`
+        // (1500 ms on Thread), add a flat delay to every retransmission.
+        // rs-matter has no config for it; this ICD hook only adds that delay,
+        // and nothing else calls it on a Device without ICD Management.
+        stack.matter().transport().set_icd_fast_poll_interval(1500);
         let kv = stack.matter().kv(store);
 
         if stack.matter().has_fabrics() {

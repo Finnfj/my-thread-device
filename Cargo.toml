@@ -65,6 +65,9 @@ rs-matter-embassy = { git = "https://github.com/sysgrok/rs-matter-embassy", rev 
   "esp-thread",
   "log",
   "openthread-heap-int-8192",
+  # After a reboot the Device re-establishes its subscribers' sessions itself,
+  # instead of controllers using a dead session for ~2 min (ADR 0006).
+  "persistent-subscriptions",
 ] }
 # The ESP32-C6 IEEE 802.15.4 radio driver under OpenThread. Listed only to pick
 # the chip, which rs-matter-embassy's `esp-thread` cannot do.
