@@ -21,9 +21,10 @@
 //! power cycle without Commissioning again. That state is stamped with the
 //! Firmware ID and a format version; a Device that boots into another
 //! Firmware's state, or another format, Factory Resets (ADR 0009).
-//! A Firmware keeps its Application State under [`APPLICATION_KEYS`], in the
-//! same partition. Device Identity is derived from the eFuse MAC and Build
-//! Secret, so it remains stable across reboots and Factory Resets (ADR 0007).
+//! A Firmware allocates endpoint-scoped Application State slots with
+//! [`ApplicationState`], in the same partition. Equal blobs are not rewritten.
+//! Device Identity is derived from the eFuse MAC and Build Secret, so it
+//! remains stable across reboots and Factory Resets (ADR 0007).
 //! Power Mode handling is a later step.
 //!
 //! The Platform does not pick a panic handler: each Firmware links one (the
@@ -39,7 +40,9 @@ extern crate alloc;
 
 mod persist;
 
-pub use persist::APPLICATION_KEYS;
+pub use application_state::{
+    AllocationError, ApplicationState, ApplicationStateSlot, EndpointSlots, SlotError,
+};
 #[cfg(test)]
 mod test_support;
 
@@ -50,6 +53,7 @@ mod build_secret {
 use core::future::Future;
 use core::pin::pin;
 
+use application_state::{BlobStore, StoreIfChanged};
 use embassy_futures::select::{Either, select};
 use esp_alloc::heap_allocator;
 use esp_hal::clock::CpuClock;
@@ -66,6 +70,7 @@ use rs_matter_embassy::matter::dm::devices::test::{DAC_PRIVKEY, TEST_DEV_ATT, TE
 use rs_matter_embassy::matter::dm::endpoints::ROOT_ENDPOINT_ID;
 use rs_matter_embassy::matter::dm::{Async, AsyncHandler, ChainedHandler, Dataver, Endpoint, Node};
 use rs_matter_embassy::matter::error::Error;
+use rs_matter_embassy::matter::persist::{KvBlobStore, PersistError};
 use rs_matter_embassy::matter::utils::init::InitMaybeUninit;
 use rs_matter_embassy::matter::{BasicCommData, root_endpoint};
 use rs_matter_embassy::rand::reseeding_csprng;
@@ -76,6 +81,40 @@ use rs_matter_embassy::sw_diag::esp::{EspHeap, MAIN_STACK};
 use rs_matter_embassy::wireless::esp::EspThreadRadio;
 use rs_matter_embassy::wireless::{EmbassyThread, EmbassyThreadNetwork};
 use tinyrlibc as _;
+
+struct MatterStore<S>(S);
+
+impl<S: KvBlobStore> BlobStore for MatterStore<S> {
+    type Error = PersistError;
+
+    fn load<'a>(&mut self, key: u16, buf: &'a mut [u8]) -> Result<Option<&'a [u8]>, Self::Error> {
+        self.0.load(key, buf)
+    }
+
+    fn store(&mut self, key: u16, data: &[u8], buf: &mut [u8]) -> Result<(), Self::Error> {
+        self.0.store(key, data, buf)
+    }
+
+    fn remove(&mut self, key: u16, buf: &mut [u8]) -> Result<(), Self::Error> {
+        self.0.remove(key, buf)
+    }
+}
+
+struct MatterStoreIfChanged<S>(StoreIfChanged<MatterStore<S>>);
+
+impl<S: KvBlobStore> KvBlobStore for MatterStoreIfChanged<S> {
+    fn load<'a>(&mut self, key: u16, buf: &'a mut [u8]) -> Result<Option<&'a [u8]>, PersistError> {
+        self.0.load(key, buf)
+    }
+
+    fn store(&mut self, key: u16, data: &[u8], buf: &mut [u8]) -> Result<(), PersistError> {
+        self.0.store(key, data, buf)
+    }
+
+    fn remove(&mut self, key: u16, buf: &mut [u8]) -> Result<(), PersistError> {
+        self.0.remove(key, buf)
+    }
+}
 
 // ── Memory layout ────────────────────────────────────────────────────────────
 
@@ -298,7 +337,11 @@ impl Platform {
         // rs-matter has no config for it; this ICD hook only adds that delay,
         // and nothing else calls it on a Device without ICD Management.
         stack.matter().transport().set_icd_fast_poll_interval(1500);
-        let kv = stack.matter().kv(store);
+        let kv = stack
+            .matter()
+            .kv(MatterStoreIfChanged(StoreIfChanged::new(MatterStore(
+                store,
+            ))));
 
         if stack.matter().has_fabrics() {
             info!("Booting Matter stack with the stored Commissioning State.");

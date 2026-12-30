@@ -15,9 +15,8 @@
 //!   the OpenThread settings (the active dataset, network and parent info, the
 //!   SRP key) as one blob at `0x1000` (checked in rs-matter-embassy @37466c1).
 //! - `0x1100..0x1200`: the Platform's own, [`PLATFORM_KEYS`].
-//! - `0x1200..0x1300`: the Firmware's Application State,
-//!   [`APPLICATION_KEYS`], for example the key an rs-matter On/Off cluster
-//!   handler stores its `OnOff` and `StartUpOnOff` attributes under.
+//! - `0x1200..0x1300`: the Firmware's Application State, allocated to
+//!   endpoint-scoped slots by [`ApplicationState`](crate::ApplicationState).
 //!
 //! # Factory Reset on a mismatch (ADR 0009)
 //!
@@ -29,6 +28,7 @@
 
 use core::ops::Range;
 
+use application_state::APPLICATION_KEYS;
 use embassy_embedded_hal::adapter::BlockingAsync;
 use embedded_storage::nor_flash::{ErrorType, MultiwriteNorFlash, NorFlash, ReadNorFlash};
 use esp_bootloader_esp_idf::partitions::{
@@ -64,9 +64,7 @@ pub(crate) const FORMAT_VERSION: u16 = 2;
 /// the whole key layout.
 pub(crate) const PLATFORM_KEYS: Range<u16> = 0x1100..0x1200;
 
-/// The keys a Firmware stores its Application State under. See the module
-/// docs for the whole key layout.
-pub const APPLICATION_KEYS: Range<u16> = PLATFORM_KEYS.end..PLATFORM_KEYS.end + 0x100;
+const _: () = assert!(PLATFORM_KEYS.end == APPLICATION_KEYS.start);
 
 // rs-matter-embassy keeps the first 0x100 vendor keys.
 const _: () = assert!(PLATFORM_KEYS.start >= VENDOR_KEYS_START + 0x100);

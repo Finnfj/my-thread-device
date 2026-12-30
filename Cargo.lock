@@ -128,6 +128,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
+name = "application-state"
+version = "0.1.0"
+
+[[package]]
 name = "arrayvec"
 version = "0.7.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3106,6 +3110,7 @@ dependencies = [
 name = "platform"
 version = "0.1.0"
 dependencies = [
+ "application-state",
  "embassy-embedded-hal",
  "embassy-executor",
  "embassy-futures",

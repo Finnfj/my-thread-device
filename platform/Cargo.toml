@@ -13,6 +13,7 @@ publish                = false
 harness = false
 
 [dependencies]
+application-state       = { workspace = true }
 identity               = { workspace = true }
 esp-hal                = { workspace = true }
 esp-rtos               = { workspace = true }

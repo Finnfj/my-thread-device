@@ -15,7 +15,7 @@ use esp_backtrace as _;
 use esp_hal::gpio::Level;
 use esp_hal::rmt::{PulseCode, Rmt, RmtConfig, TxConfig};
 use esp_hal::time::Rate;
-use platform::{Platform, PlatformPeripherals};
+use platform::{ApplicationState, Platform, PlatformPeripherals};
 use rs_matter_embassy::matter::dm::clusters::app::on_off::{self, EffectVariantEnum, OnOffHooks};
 use rs_matter_embassy::matter::dm::clusters::desc::{self as desc, ClusterHandler as _};
 use rs_matter_embassy::matter::dm::devices::DEV_TYPE_ON_OFF_LIGHT;
@@ -45,6 +45,8 @@ static LED_SIGNAL: Signal<CriticalSectionRawMutex, bool> = Signal::new();
 struct WS2812OnOffLogic;
 
 impl OnOffHooks for WS2812OnOffLogic {
+    const PERSIST_DELAY_MS: u32 = 0;
+
     // The On/Off Light device type (Matter spec) requires the LIGHTING feature,
     // which gates GlobalSceneControl / OnTime / OffWaitTime / StartUpOnOff
     // attributes and the OffWithEffect / OnWithRecallGlobalScene /
@@ -113,10 +115,6 @@ fn ws2812_encode(on: bool) -> [PulseCode; 24] {
 /// Endpoint 0 is always the hidden root; our light lives on endpoint 1.
 const LIGHT_ENDPOINT_ID: u16 = 1;
 
-/// The Application State key the light's On/Off cluster handler stores its
-/// attributes under.
-const LIGHT_ON_OFF_KEY: u16 = platform::APPLICATION_KEYS.start;
-
 /// The Matter Light node metadata, describing endpoints and clusters.
 const NODE: Node = Node {
     endpoints: &[
@@ -147,11 +145,19 @@ async fn main(_s: Spawner) {
         },
     );
 
+    let mut application_state = ApplicationState::new();
+    let light_state = application_state
+        .endpoint(LIGHT_ENDPOINT_ID, 1)
+        .expect("the light's Application State slot could not be allocated");
+    let on_off_slot = light_state
+        .slot(0)
+        .expect("the light's On/Off Application State slot is out of range");
+
     // Create the On/Off cluster handler backed by the global WS2812 hooks.
     let on_off_handler = on_off::OnOffHandler::new_standalone(
         platform.dataver(),
         LIGHT_ENDPOINT_ID,
-        LIGHT_ON_OFF_KEY,
+        on_off_slot.into(),
         &WS2812,
     );
 

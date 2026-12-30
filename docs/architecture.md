@@ -2,7 +2,7 @@
 
 This repository builds self-built, personal smart-home **Devices** that speak Matter over Thread, in no_std Rust. The words used here are defined in [GLOSSARY.md](../GLOSSARY.md); the reasons behind each choice are in [docs/adr/](adr/).
 
-> **Status (2026-12):** the workspace has the Platform, the `identity/` derivation crate, one Firmware (the WS2812 On/Off Light), and host commands in `xtask/`. Commissioning State and Network State persist in `matter-kv`, stamped with the Firmware ID. Application State is only what rs-matter's On/Off cluster stores itself, and the Factory Reset gesture is not implemented yet.
+> **Status (2026-12):** the workspace has the Platform, the `identity/` and `application-state/` pure-logic crates, one Firmware (the WS2812 On/Off Light), and host commands in `xtask/`. Commissioning State, Network State, and Application State persist in `matter-kv`, stamped with the Firmware ID. Application State slots are allocated per endpoint by the Platform; unchanged blobs are not rewritten. The Factory Reset gesture is not implemented yet.
 
 ## Layers
 
@@ -18,7 +18,7 @@ flowchart TB
     PF --> HAL
 ```
 
-- **Firmware** describes what a Device *is*: its Device Types (Matter endpoints and clusters) and the hardware that backs them. It never touches raw store keys, flash, or identity. ([ADR 0004](adr/0004-workspace-with-platform-and-firmware-crates.md))
+- **Firmware** describes what a Device *is*: its Device Types (Matter endpoints and clusters) and the hardware that backs them. It never chooses raw store keys, touches flash, or manages identity. ([ADR 0004](adr/0004-workspace-with-platform-and-firmware-crates.md))
 - **Platform** owns everything every Device has in common: bringing up the Matter stack, Persisted State, Device Identity, the Factory Reset gesture, and later Power Mode. ([ADR 0004](adr/0004-workspace-with-platform-and-firmware-crates.md))
 - **Matter / Thread stack** is pure Rust on Embassy, pinned to git revisions. ([ADR 0001](adr/0001-rs-matter-embassy-over-esp-idf.md))
 - **Board** is always ESP32-C6; BLE is used only during Commissioning. ([ADR 0002](adr/0002-esp32-c6-and-ble-only-for-commissioning.md))
@@ -52,7 +52,7 @@ Device Identity is never stored. The Setup Passcode and Discriminator are derive
 
 ## Persisted State on flash
 
-Persisted State lives in a dedicated `matter-kv` data partition defined by the repo's own partition table, as a key-value map with wear levelling. The Matter stack stores Commissioning State (including the controllers' subscriptions) and the Thread dataset itself; the Platform adds the Firmware ID and format version and sets aside a key range for the Firmware's Application State. rs-matter-embassy also stores the OpenThread settings a quick re-attach needs (network and parent info, frame counters, the SRP key). ([ADR 0006](adr/0006-persisted-state-scope.md), [ADR 0008](adr/0008-own-partition-table.md))
+Persisted State lives in a dedicated `matter-kv` data partition defined by the repo's own partition table, as a key-value map with wear levelling. The Matter stack stores Commissioning State (including the controllers' subscriptions) and the Thread dataset itself; the Platform adds the Firmware ID and format version and allocates endpoint-scoped slots for the Firmware's Application State. Writes of blobs identical to the stored value are skipped. rs-matter-embassy also stores the OpenThread settings a quick re-attach needs (network and parent info, frame counters, the SRP key). ([ADR 0006](adr/0006-persisted-state-scope.md), [ADR 0008](adr/0008-own-partition-table.md))
 
 ## Power
 

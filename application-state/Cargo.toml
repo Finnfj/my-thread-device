@@ -1,0 +1,8 @@
+[package]
+name                   = "application-state"
+description            = "Host-testable slot allocation and write filtering for Firmware Application State."
+edition.workspace      = true
+rust-version.workspace = true
+version.workspace      = true
+license.workspace      = true
+publish                = false
