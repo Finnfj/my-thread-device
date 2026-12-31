@@ -20,7 +20,7 @@ platform      = { path = "platform" }
 persist-stamp = { path = "persist-stamp" }
 application-state = { path = "application-state" }
 reset-gesture = { path = "reset-gesture" }
-sha2          = { version = "=0.11.1", default-features = false }
+sha2          = { version = "=0.11.3", default-features = false }
 
 # ESP-HAL — log-04 instead of defmt
 esp-hal = { version = "~1.3.0", features = ["log-04", "esp32c6", "unstable"] }
